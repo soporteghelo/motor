@@ -11898,6 +11898,92 @@ const PWA_SKILLS = {
   },
 
   /**
+   * ¿Hay una versión nueva de la app? Lo pregunta el botón de sincronizar.
+   * Si la hay, ofrece aplicarla en ese momento. Nunca recarga sola:
+   *   · con un formulario abierto solo avisa (recargar borraría lo no guardado);
+   *   · si la persona elige «Más tarde», se aplica sola al reabrir la app.
+   */
+  buscarVersionNueva: async function() {
+      if (!window.MOTOR_OTA || typeof MOTOR_OTA.comprobar !== 'function') return null;
+      let r;
+      try { r = await MOTOR_OTA.comprobar(); } catch (e) { return null; }
+      if (!r) return null;
+      if (r.reinstalar) {
+          PWA_SKILLS.toast('Hay una versión nueva que requiere reinstalar la app. Pide el instalador al administrador.', 'warning', 8000);
+          return r;
+      }
+      if (!r.nueva) return r;
+      if (PWA_SKILLS.formularioAbierto()) {
+          PWA_SKILLS.toast('Hay una versión nueva de la app (' + r.nueva + '). Guarda o cierra el formulario y vuelve a pulsar sincronizar para aplicarla.', 'info', 7000);
+          return r;
+      }
+      PWA_SKILLS.ofrecerActualizacion(r.nueva);
+      return r;
+  },
+
+  /** true si hay una Edición (formulario) visible: no se recarga encima. */
+  formularioAbierto: function() {
+      // Visible = ni la vista ni ningún contenedor suyo están ocultos. Al
+      // volver al menú la Edición conserva display:block, pero su módulo no.
+      const visible = el => {
+          for (let n = el; n && n !== document.body; n = n.parentElement) {
+              if (n.hidden || n.style.display === 'none') return false;
+          }
+          return true;
+      };
+      return Array.prototype.some.call(
+          document.querySelectorAll('#main-container .module-view[id*="edicion"]'), visible);
+  },
+
+  /** Diálogo «Hay una versión nueva» con Actualizar ahora / Más tarde. */
+  ofrecerActualizacion: function(version) {
+      const prev = document.getElementById('ota-modal');
+      if (prev) prev.remove();
+      const wrap = document.createElement('div');
+      wrap.id = 'ota-modal';
+      wrap.className = 'fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-0 sm:p-4';
+      wrap.setAttribute('role', 'dialog');
+      wrap.setAttribute('aria-modal', 'true');
+      wrap.setAttribute('aria-labelledby', 'ota-modal-titulo');
+      wrap.innerHTML = `
+        <div class="absolute inset-0 bg-black/55 backdrop-blur-sm" data-cerrar></div>
+        <div class="relative w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl border border-outline-variant shadow-2xl p-5">
+          <div class="flex items-start gap-3">
+            <div class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[22px]" aria-hidden="true">update</span>
+            </div>
+            <div class="min-w-0 flex-1">
+              <h3 id="ota-modal-titulo" class="text-sm font-black text-on-surface leading-tight">Hay una versión nueva de la app</h3>
+              <p class="text-[12px] text-on-surface-variant mt-1 leading-snug">Versión <span class="font-bold break-all">${esc(version)}</span>. Al actualizar, la app se reinicia unos segundos. Lo que ya guardaste no se pierde.</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2 mt-4">
+            <button type="button" data-cerrar class="h-11 rounded-xl border border-outline-variant text-[12px] font-bold text-secondary hover:bg-surface-container transition-colors">Más tarde</button>
+            <button type="button" id="ota-modal-aplicar" class="h-11 rounded-xl bg-primary text-on-primary text-[12px] font-black hover:opacity-90 transition-all">Actualizar ahora</button>
+          </div>
+        </div>`;
+      const cerrar = (aviso) => {
+          wrap.remove();
+          if (aviso) PWA_SKILLS.toast('La versión nueva se aplicará sola la próxima vez que abras la app.', 'info', 4000);
+      };
+      wrap.querySelectorAll('[data-cerrar]').forEach(b => b.addEventListener('click', () => cerrar(true)));
+      wrap.addEventListener('keydown', e => { if (e.key === 'Escape') cerrar(true); });
+      wrap.querySelector('#ota-modal-aplicar').addEventListener('click', async (e) => {
+          const b = e.currentTarget;
+          b.disabled = true;
+          b.textContent = 'Actualizando…';
+          try { await MOTOR_OTA.aplicar(); }
+          catch (err) {
+              cerrar(false);
+              PWA_SKILLS.toast('No se pudo aplicar ahora: ' + ((err && err.message) || err) + ' Se aplicará al reabrir la app.', 'warning', 6000);
+          }
+      });
+      document.body.appendChild(wrap);
+      wrap.querySelector('#ota-modal-aplicar').focus();
+      return wrap;
+  },
+
+  /**
    * Skill #15: Motor de Sincronización Global Contextual
    */
   triggerGlobalSync: async function() {
@@ -11940,6 +12026,11 @@ const PWA_SKILLS = {
           } else {
               PWA_SKILLS.toast(r.subidos ? r.subidos + ' registro(s) subido(s). Todo sincronizado.' : 'Todo sincronizado.', 'success', 2500);
           }
+
+          // Además de los datos, la APP: ¿hay una versión nueva publicada?
+          // En la app instalada se descarga el bundle OTA; en el navegador se
+          // compara con el último despliegue. El icono sigue girando mientras.
+          await PWA_SKILLS.buscarVersionNueva();
       } catch (e) {
           console.error('Error al sincronizar:', e);
           PWA_SKILLS.toast('No se pudo sincronizar. Se reintentará automáticamente.', 'error', 4000);
@@ -19529,6 +19620,8 @@ window.MOTOR_OTA = (function () {
     versionActual: '',
     versionNativa: '',
     disponible: null,      // versión ya descargada, lista para el próximo arranque
+    disponibleId: null,    // id del bundle descargado (para aplicarlo con set())
+    reinstalar: false,     // la versión nueva exige un APK más nuevo
     ultimaRevision: null,
     motivo: ''
   };
@@ -19540,9 +19633,13 @@ window.MOTOR_OTA = (function () {
    * El segundo importa: el build se hace a menudo sin .env, y entonces la URL
    * buena es la del archivo de configuración, no la del entorno.
    */
+  // AppState y PWA_SKILLS se declaran con const: son enlaces globales, NO
+  // propiedades de window. Con window.AppState la app instalada nunca
+  // encontraba AppState.OTA.URL (el build va sin OTA_URL) y no se actualizaba
+  // jamás; con window.PWA_SKILLS los avisos se iban a la consola.
   function base() {
     var u = String(env.OTA_URL || '').trim() ||
-            (window.AppState && AppState.OTA && String(AppState.OTA.URL || '').trim()) || '';
+            (typeof AppState !== 'undefined' && AppState && AppState.OTA && String(AppState.OTA.URL || '').trim()) || '';
     return u.replace(/\/+$/, '');
   }
 
@@ -19559,7 +19656,7 @@ window.MOTOR_OTA = (function () {
 
   function avisar(msg, tipo, ms) {
     try {
-      if (window.PWA_SKILLS && PWA_SKILLS.toast) PWA_SKILLS.toast(msg, tipo || 'info', ms || 5000);
+      if (typeof PWA_SKILLS !== 'undefined' && PWA_SKILLS && PWA_SKILLS.toast) PWA_SKILLS.toast(msg, tipo || 'info', ms || 5000);
       else console.log('[OTA] ' + msg);
     } catch (e) { console.log('[OTA] ' + msg); }
   }
@@ -19591,7 +19688,7 @@ window.MOTOR_OTA = (function () {
    * @param {boolean} manual true si lo pidió el usuario. En automático se
    *        calla: sin señal esto falla a diario y la app sigue funcionando.
    */
-  function buscar(manual) {
+  function buscar(manual, silencioso) {
     if (!estado.activo) {
       estado.motivo = 'La actualización por aire solo existe en la app instalada.';
       if (manual) avisar(estado.motivo, 'info');
@@ -19624,14 +19721,15 @@ window.MOTOR_OTA = (function () {
         }
         if (info.version === estado.versionActual) {
           estado.motivo = 'Ya tienes la última versión.';
-          if (manual) avisar(estado.motivo, 'success', 3000);
+          if (manual && !silencioso) avisar(estado.motivo, 'success', 3000);
           return null;
         }
         // Un bundle que necesita código nativo nuevo (un plugin, un permiso) NO
         // se puede aplicar sobre un APK viejo: eso solo se arregla reinstalando.
         if (info.minNativa && estado.versionNativa && comparar(estado.versionNativa, info.minNativa) < 0) {
           estado.motivo = 'Hay una versión nueva que requiere reinstalar la app. Pide el instalador al administrador.';
-          avisar(estado.motivo, 'warning', 9000);
+          estado.reinstalar = true;
+          if (!silencioso) avisar(estado.motivo, 'warning', 9000);
           return null;
         }
         console.log('[OTA] descargando ' + info.version + ' (' + (info.bytes || '?') + ' bytes)');
@@ -19643,8 +19741,9 @@ window.MOTOR_OTA = (function () {
         // puede estar a mitad de un PETAR sin conexión.
         return API.next({ id: bundle.id }).then(function () {
           estado.disponible = info.version;
+          estado.disponibleId = bundle.id;
           estado.motivo = 'Actualización lista: se aplicará al reabrir la app.';
-          avisar(estado.motivo, 'success', 7000);
+          if (!silencioso) avisar(estado.motivo, 'success', 7000);
           return info.version;
         });
       })
@@ -19652,7 +19751,7 @@ window.MOTOR_OTA = (function () {
         var m = (e && e.message) || String(e);
         estado.motivo = m;
         console.warn('[OTA] sin actualizar: ' + m);
-        if (manual) avisar('No se pudo buscar la actualización: ' + m, 'error', 7000);
+        if (manual && !silencioso) avisar('No se pudo buscar la actualización: ' + m, 'error', 7000);
         return null;
       });
   }
@@ -19671,7 +19770,69 @@ window.MOTOR_OTA = (function () {
     });
   }
 
+  /**
+   * Versión nueva de la app en el NAVEGADOR (Vercel). No hay bundles: el
+   * build deja dist/ota-version.json y la página lleva su propia versión en
+   * __MOTOR_ENV__.OTA_VERSION. Si difieren, hay un despliegue más nuevo y
+   * basta recargar (el service worker sirve la navegación red-primero).
+   * Sin OTA_VERSION (Apps Script, vista previa local) no se pregunta nada:
+   * ahí ese archivo no existe.
+   */
+  function buscarWeb() {
+    if (!env.OTA_VERSION || typeof fetch !== 'function') return Promise.resolve(null);
+    return fetch('/ota-version.json?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        estado.ultimaRevision = new Date().toISOString();
+        var v = j && j.version;
+        if (v && v !== env.OTA_VERSION) {
+          estado.disponible = v;
+          estado.motivo = 'Hay una versión nueva: recarga la página para usarla.';
+          return v;
+        }
+        return null;
+      })
+      .catch(function () { return null; });
+  }
+
+  /**
+   * Lo que pregunta el botón de sincronizar del encabezado. No muestra
+   * avisos: los decide quien llama. Devuelve
+   *   { nueva: '<versión>' | null, reinstalar: bool, motivo }
+   * En la app instalada descarga el bundle (con su SHA-256) y lo deja con
+   * next(), igual que la búsqueda automática; aplicarlo AHORA es aplicar().
+   */
+  function comprobar() {
+    var p = estado.activo
+      ? (estado.disponible ? Promise.resolve(estado.disponible) : buscar(true, true))
+      : buscarWeb();
+    return p.then(function () {
+      return { nueva: estado.disponible || null, reinstalar: !!estado.reinstalar, motivo: estado.motivo };
+    }, function () {
+      return { nueva: null, reinstalar: false, motivo: estado.motivo };
+    });
+  }
+
+  /**
+   * Aplica YA la versión descargada. Recarga la app: solo se llama cuando la
+   * persona lo confirma y no tiene un formulario abierto. La cola sin
+   * conexión y los borradores viven en IndexedDB/localStorage y sobreviven.
+   */
+  function aplicar() {
+    if (estado.activo) {
+      if (!estado.disponibleId) return Promise.reject(new Error('No hay ninguna versión descargada.'));
+      return API.set({ id: estado.disponibleId });
+    }
+    if (estado.disponible && window.location && typeof window.location.reload === 'function') {
+      window.location.reload();
+      return Promise.resolve();
+    }
+    return Promise.reject(new Error('No hay ninguna versión nueva que aplicar.'));
+  }
+
   return {
+    comprobar: comprobar,
+    aplicar: aplicar,
     estado: function () { return JSON.parse(JSON.stringify(estado)); },
     buscar: function () { return buscar(true); },
     /**

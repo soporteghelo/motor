@@ -38,6 +38,8 @@ window.MOTOR_OTA = (function () {
     versionActual: '',
     versionNativa: '',
     disponible: null,      // versión ya descargada, lista para el próximo arranque
+    disponibleId: null,    // id del bundle descargado (para aplicarlo con set())
+    reinstalar: false,     // la versión nueva exige un APK más nuevo
     ultimaRevision: null,
     motivo: ''
   };
@@ -49,9 +51,13 @@ window.MOTOR_OTA = (function () {
    * El segundo importa: el build se hace a menudo sin .env, y entonces la URL
    * buena es la del archivo de configuración, no la del entorno.
    */
+  // AppState y PWA_SKILLS se declaran con const: son enlaces globales, NO
+  // propiedades de window. Con window.AppState la app instalada nunca
+  // encontraba AppState.OTA.URL (el build va sin OTA_URL) y no se actualizaba
+  // jamás; con window.PWA_SKILLS los avisos se iban a la consola.
   function base() {
     var u = String(env.OTA_URL || '').trim() ||
-            (window.AppState && AppState.OTA && String(AppState.OTA.URL || '').trim()) || '';
+            (typeof AppState !== 'undefined' && AppState && AppState.OTA && String(AppState.OTA.URL || '').trim()) || '';
     return u.replace(/\/+$/, '');
   }
 
@@ -68,7 +74,7 @@ window.MOTOR_OTA = (function () {
 
   function avisar(msg, tipo, ms) {
     try {
-      if (window.PWA_SKILLS && PWA_SKILLS.toast) PWA_SKILLS.toast(msg, tipo || 'info', ms || 5000);
+      if (typeof PWA_SKILLS !== 'undefined' && PWA_SKILLS && PWA_SKILLS.toast) PWA_SKILLS.toast(msg, tipo || 'info', ms || 5000);
       else console.log('[OTA] ' + msg);
     } catch (e) { console.log('[OTA] ' + msg); }
   }
@@ -100,7 +106,7 @@ window.MOTOR_OTA = (function () {
    * @param {boolean} manual true si lo pidió el usuario. En automático se
    *        calla: sin señal esto falla a diario y la app sigue funcionando.
    */
-  function buscar(manual) {
+  function buscar(manual, silencioso) {
     if (!estado.activo) {
       estado.motivo = 'La actualización por aire solo existe en la app instalada.';
       if (manual) avisar(estado.motivo, 'info');
@@ -133,14 +139,15 @@ window.MOTOR_OTA = (function () {
         }
         if (info.version === estado.versionActual) {
           estado.motivo = 'Ya tienes la última versión.';
-          if (manual) avisar(estado.motivo, 'success', 3000);
+          if (manual && !silencioso) avisar(estado.motivo, 'success', 3000);
           return null;
         }
         // Un bundle que necesita código nativo nuevo (un plugin, un permiso) NO
         // se puede aplicar sobre un APK viejo: eso solo se arregla reinstalando.
         if (info.minNativa && estado.versionNativa && comparar(estado.versionNativa, info.minNativa) < 0) {
           estado.motivo = 'Hay una versión nueva que requiere reinstalar la app. Pide el instalador al administrador.';
-          avisar(estado.motivo, 'warning', 9000);
+          estado.reinstalar = true;
+          if (!silencioso) avisar(estado.motivo, 'warning', 9000);
           return null;
         }
         console.log('[OTA] descargando ' + info.version + ' (' + (info.bytes || '?') + ' bytes)');
@@ -152,8 +159,9 @@ window.MOTOR_OTA = (function () {
         // puede estar a mitad de un PETAR sin conexión.
         return API.next({ id: bundle.id }).then(function () {
           estado.disponible = info.version;
+          estado.disponibleId = bundle.id;
           estado.motivo = 'Actualización lista: se aplicará al reabrir la app.';
-          avisar(estado.motivo, 'success', 7000);
+          if (!silencioso) avisar(estado.motivo, 'success', 7000);
           return info.version;
         });
       })
@@ -161,7 +169,7 @@ window.MOTOR_OTA = (function () {
         var m = (e && e.message) || String(e);
         estado.motivo = m;
         console.warn('[OTA] sin actualizar: ' + m);
-        if (manual) avisar('No se pudo buscar la actualización: ' + m, 'error', 7000);
+        if (manual && !silencioso) avisar('No se pudo buscar la actualización: ' + m, 'error', 7000);
         return null;
       });
   }
@@ -180,7 +188,69 @@ window.MOTOR_OTA = (function () {
     });
   }
 
+  /**
+   * Versión nueva de la app en el NAVEGADOR (Vercel). No hay bundles: el
+   * build deja dist/ota-version.json y la página lleva su propia versión en
+   * __MOTOR_ENV__.OTA_VERSION. Si difieren, hay un despliegue más nuevo y
+   * basta recargar (el service worker sirve la navegación red-primero).
+   * Sin OTA_VERSION (Apps Script, vista previa local) no se pregunta nada:
+   * ahí ese archivo no existe.
+   */
+  function buscarWeb() {
+    if (!env.OTA_VERSION || typeof fetch !== 'function') return Promise.resolve(null);
+    return fetch('/ota-version.json?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        estado.ultimaRevision = new Date().toISOString();
+        var v = j && j.version;
+        if (v && v !== env.OTA_VERSION) {
+          estado.disponible = v;
+          estado.motivo = 'Hay una versión nueva: recarga la página para usarla.';
+          return v;
+        }
+        return null;
+      })
+      .catch(function () { return null; });
+  }
+
+  /**
+   * Lo que pregunta el botón de sincronizar del encabezado. No muestra
+   * avisos: los decide quien llama. Devuelve
+   *   { nueva: '<versión>' | null, reinstalar: bool, motivo }
+   * En la app instalada descarga el bundle (con su SHA-256) y lo deja con
+   * next(), igual que la búsqueda automática; aplicarlo AHORA es aplicar().
+   */
+  function comprobar() {
+    var p = estado.activo
+      ? (estado.disponible ? Promise.resolve(estado.disponible) : buscar(true, true))
+      : buscarWeb();
+    return p.then(function () {
+      return { nueva: estado.disponible || null, reinstalar: !!estado.reinstalar, motivo: estado.motivo };
+    }, function () {
+      return { nueva: null, reinstalar: false, motivo: estado.motivo };
+    });
+  }
+
+  /**
+   * Aplica YA la versión descargada. Recarga la app: solo se llama cuando la
+   * persona lo confirma y no tiene un formulario abierto. La cola sin
+   * conexión y los borradores viven en IndexedDB/localStorage y sobreviven.
+   */
+  function aplicar() {
+    if (estado.activo) {
+      if (!estado.disponibleId) return Promise.reject(new Error('No hay ninguna versión descargada.'));
+      return API.set({ id: estado.disponibleId });
+    }
+    if (estado.disponible && window.location && typeof window.location.reload === 'function') {
+      window.location.reload();
+      return Promise.resolve();
+    }
+    return Promise.reject(new Error('No hay ninguna versión nueva que aplicar.'));
+  }
+
   return {
+    comprobar: comprobar,
+    aplicar: aplicar,
     estado: function () { return JSON.parse(JSON.stringify(estado)); },
     buscar: function () { return buscar(true); },
     /**

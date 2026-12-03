@@ -82,6 +82,7 @@ npm run modulo:check       # valida los subconfigs contra el resto del proyecto 
 npm test                   # modulo:check + RLS + Apps Script + vistas + captura facial + permisos + OTA
 npm run test:rostro        # solo la captura facial (panel, respaldo sin cámara, foto de perfil)
 npm run test:ota           # solo la actualización por aire (ver "App instalable")
+npm run test:version       # versión en el perfil y versión nueva desde el botón de sincronizar
 npm run test:sync          # cola sin conexión: que lo guardado acabe subiendo
 npm run test:informes      # informe PDF: visor, archivo automático, borrado y envío
 ```
@@ -179,6 +180,28 @@ Así nunca hay un cliente pidiendo una tabla que todavía no existe.
 5. Activa con `next()`, no con `set()`: se aplica en el **siguiente arranque**.
    Recargar en caliente borraría el formulario que alguien esté llenando en
    campo, puede que sin señal.
+
+### Cómo sabe el trabajador qué versión tiene
+
+- **«Ver mi perfil» → tarjeta «Versión de la app»** (solo en el perfil propio).
+  Muestra la versión en uso (`MOTOR_OTA.version()`) y, en la app instalada,
+  **Buscar actualización** (`MOTOR_OTA.buscar()`): al día, descargada y
+  pendiente de reabrir, o que exige reinstalar. En el navegador, sin botón.
+- **El botón de sincronizar del encabezado** sube la cola, recarga los datos y
+  después pregunta por una versión nueva (`PWA_SKILLS.buscarVersionNueva` →
+  `MOTOR_OTA.comprobar()`). En la app instalada descarga el bundle; en el
+  navegador compara `/ota-version.json` con su `OTA_VERSION`. Si la hay,
+  ofrece **Actualizar ahora** (`MOTOR_OTA.aplicar()`: `set()` del plugin o
+  recarga) o **Más tarde** (queda con `next()` para el próximo arranque).
+  **Con una Edición abierta no ofrece recargar**: solo avisa, porque borraría
+  lo escrito. Es la única recarga en caliente, y siempre la pide la persona.
+
+**`AppState` y `PWA_SKILLS` son `const`: no están en `window`.** Se
+comprueban con `typeof AppState !== 'undefined'`, nunca con
+`window.AppState`. `OTA_Updater` leía `window.AppState.OTA.URL` y, como el
+build va sin `OTA_URL`, los APK hasta `1.5.0-deeb7f0294` **no buscaban
+actualizaciones nunca**: necesitan reinstalarse una vez con un APK nuevo.
+`npm run test:version` lo comprueba sobre el bundle real.
 
 `latest.json` admite `minNativa`. Si el bundle necesita código nativo nuevo,
 se pone ahí la versión de APK mínima (`npm run ota:publish -- --min-nativa=1.6.0`)

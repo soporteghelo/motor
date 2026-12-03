@@ -829,6 +829,92 @@ const PWA_SKILLS = {
   },
 
   /**
+   * ¿Hay una versión nueva de la app? Lo pregunta el botón de sincronizar.
+   * Si la hay, ofrece aplicarla en ese momento. Nunca recarga sola:
+   *   · con un formulario abierto solo avisa (recargar borraría lo no guardado);
+   *   · si la persona elige «Más tarde», se aplica sola al reabrir la app.
+   */
+  buscarVersionNueva: async function() {
+      if (!window.MOTOR_OTA || typeof MOTOR_OTA.comprobar !== 'function') return null;
+      let r;
+      try { r = await MOTOR_OTA.comprobar(); } catch (e) { return null; }
+      if (!r) return null;
+      if (r.reinstalar) {
+          PWA_SKILLS.toast('Hay una versión nueva que requiere reinstalar la app. Pide el instalador al administrador.', 'warning', 8000);
+          return r;
+      }
+      if (!r.nueva) return r;
+      if (PWA_SKILLS.formularioAbierto()) {
+          PWA_SKILLS.toast('Hay una versión nueva de la app (' + r.nueva + '). Guarda o cierra el formulario y vuelve a pulsar sincronizar para aplicarla.', 'info', 7000);
+          return r;
+      }
+      PWA_SKILLS.ofrecerActualizacion(r.nueva);
+      return r;
+  },
+
+  /** true si hay una Edición (formulario) visible: no se recarga encima. */
+  formularioAbierto: function() {
+      // Visible = ni la vista ni ningún contenedor suyo están ocultos. Al
+      // volver al menú la Edición conserva display:block, pero su módulo no.
+      const visible = el => {
+          for (let n = el; n && n !== document.body; n = n.parentElement) {
+              if (n.hidden || n.style.display === 'none') return false;
+          }
+          return true;
+      };
+      return Array.prototype.some.call(
+          document.querySelectorAll('#main-container .module-view[id*="edicion"]'), visible);
+  },
+
+  /** Diálogo «Hay una versión nueva» con Actualizar ahora / Más tarde. */
+  ofrecerActualizacion: function(version) {
+      const prev = document.getElementById('ota-modal');
+      if (prev) prev.remove();
+      const wrap = document.createElement('div');
+      wrap.id = 'ota-modal';
+      wrap.className = 'fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-0 sm:p-4';
+      wrap.setAttribute('role', 'dialog');
+      wrap.setAttribute('aria-modal', 'true');
+      wrap.setAttribute('aria-labelledby', 'ota-modal-titulo');
+      wrap.innerHTML = `
+        <div class="absolute inset-0 bg-black/55 backdrop-blur-sm" data-cerrar></div>
+        <div class="relative w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl border border-outline-variant shadow-2xl p-5">
+          <div class="flex items-start gap-3">
+            <div class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[22px]" aria-hidden="true">update</span>
+            </div>
+            <div class="min-w-0 flex-1">
+              <h3 id="ota-modal-titulo" class="text-sm font-black text-on-surface leading-tight">Hay una versión nueva de la app</h3>
+              <p class="text-[12px] text-on-surface-variant mt-1 leading-snug">Versión <span class="font-bold break-all">${esc(version)}</span>. Al actualizar, la app se reinicia unos segundos. Lo que ya guardaste no se pierde.</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2 mt-4">
+            <button type="button" data-cerrar class="h-11 rounded-xl border border-outline-variant text-[12px] font-bold text-secondary hover:bg-surface-container transition-colors">Más tarde</button>
+            <button type="button" id="ota-modal-aplicar" class="h-11 rounded-xl bg-primary text-on-primary text-[12px] font-black hover:opacity-90 transition-all">Actualizar ahora</button>
+          </div>
+        </div>`;
+      const cerrar = (aviso) => {
+          wrap.remove();
+          if (aviso) PWA_SKILLS.toast('La versión nueva se aplicará sola la próxima vez que abras la app.', 'info', 4000);
+      };
+      wrap.querySelectorAll('[data-cerrar]').forEach(b => b.addEventListener('click', () => cerrar(true)));
+      wrap.addEventListener('keydown', e => { if (e.key === 'Escape') cerrar(true); });
+      wrap.querySelector('#ota-modal-aplicar').addEventListener('click', async (e) => {
+          const b = e.currentTarget;
+          b.disabled = true;
+          b.textContent = 'Actualizando…';
+          try { await MOTOR_OTA.aplicar(); }
+          catch (err) {
+              cerrar(false);
+              PWA_SKILLS.toast('No se pudo aplicar ahora: ' + ((err && err.message) || err) + ' Se aplicará al reabrir la app.', 'warning', 6000);
+          }
+      });
+      document.body.appendChild(wrap);
+      wrap.querySelector('#ota-modal-aplicar').focus();
+      return wrap;
+  },
+
+  /**
    * Skill #15: Motor de Sincronización Global Contextual
    */
   triggerGlobalSync: async function() {
@@ -871,6 +957,11 @@ const PWA_SKILLS = {
           } else {
               PWA_SKILLS.toast(r.subidos ? r.subidos + ' registro(s) subido(s). Todo sincronizado.' : 'Todo sincronizado.', 'success', 2500);
           }
+
+          // Además de los datos, la APP: ¿hay una versión nueva publicada?
+          // En la app instalada se descarga el bundle OTA; en el navegador se
+          // compara con el último despliegue. El icono sigue girando mientras.
+          await PWA_SKILLS.buscarVersionNueva();
       } catch (e) {
           console.error('Error al sincronizar:', e);
           PWA_SKILLS.toast('No se pudo sincronizar. Se reintentará automáticamente.', 'error', 4000);
