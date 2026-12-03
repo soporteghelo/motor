@@ -87,6 +87,7 @@ npm test                   # modulo:check + RLS + Apps Script + vistas + captura
 npm run test:rostro        # solo la captura facial (panel, respaldo sin cámara, foto de perfil)
 npm run test:ota           # solo la actualización por aire (ver "App instalable")
 npm run test:version       # versión en el perfil y versión nueva desde el botón de sincronizar
+npm run test:roles         # auditoría: 4 roles × 2 contratas × todos los módulos sobre Code.gs
 npm run test:sync          # cola sin conexión: que lo guardado acabe subiendo
 npm run test:informes      # informe PDF: visor, archivo automático, borrado y envío
 ```
@@ -1145,6 +1146,18 @@ Ejecutar en el editor SQL de Supabase **en ese orden**. Sobre una base ya desple
 - `reemplazar_hijos(p_tabla, p_parent, p_filas)` (en 07): sustituye el detalle en **una transacción** y falla con un error si no hay permiso. `DataProvider._guardar()` la usa; no volver a DELETE + INSERT sueltos. `delete()` borra solo el padre (la FK hace la cascada).
 - **Usuarios**: DNI único en toda la plataforma. DNI, email e id **no** se cambian por PATCH (trigger `proteger_usuarios`): van por `/api/usuarios` acción `perfil`, que actualiza Auth y el perfil a la vez. Tampoco se insertan perfiles a mano.
 - **PETAR**: nadie aprueba un permiso que solicitó él mismo (`aprobado_por <> creado_por_dni`).
+
+**Auditoría de roles y empresas** (`npm run test:roles`, `tools/test_roles.js`):
+recorre **todos** los módulos con los cuatro roles y dos contratistas sobre el
+`Code.gs` real y comprueba que el servidor hace lo que declara cada matriz:
+leer/crear/editar/borrar, alcance (`todos`/`responsable`/`propios`), que nadie
+cruce de contrata, que **QUERY_DB, COUNT_DB, AGG_DB, AGG_BATCH y AGG_MULTI
+devuelvan el mismo total que READ_DB para cada rol** (un KPI que cuente
+registros ajenos filtra información aunque no muestre la fila), que el detalle
+y los archivos hereden el permiso del registro, el plan y la visibilidad por
+rol, y que cesar a alguien corte su sesión abierta. Está comprobado que
+detecta fallos: quitar `mismaEmpresa_` tumba 30 pruebas y saltarse el alcance
+en `puedeLeer_`, 11.
 
 **Pruebas de seguridad** (Postgres real embebido, sin credenciales):
 ```bash

@@ -79,6 +79,7 @@ npm i --no-save @electric-sql/pglite@0.2.17 jsdom@24.1.3 fake-indexeddb@6.0.0
 | `npm run test:ota` | `OTA_Updater`, build, CSP, iconos empaquetados |
 | `npm run test:version` | Versión en el perfil, botón de sincronizar y OTA sobre el bundle real |
 | `npm run test:appscript` | `Code.gs` (sobre un Sheets simulado) |
+| `npm run test:roles` | Matrices de rol, alcance y aislamiento por contrata, en **todos** los módulos. Tras tocar una matriz, `Responsables`, `puedeLeer_`/`puedeEscribir_` o añadir un módulo |
 | `npm run test:permisos` / `test:consentimiento` / `test:rostro` | Lo suyo |
 | `npm run test:rls` | Matrices de rol, `gen_supabase.js`, SQL |
 | `npm test` | Todo. `test:seed` y `test:empresas` fallan sin `Seed_Demo.gs` (no está en el repo): no es el código |

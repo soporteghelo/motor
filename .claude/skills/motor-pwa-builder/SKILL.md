@@ -250,8 +250,10 @@ prefiere sobre el motor. Hoy solo lo usan `01_Usuarios` (crea cuentas por
   `Enum` corto y `data-sin-buscador` lo quita. Detalle en la skill
   `motor-pwa-design` («Listas largas: se escriben, no se recorren»).
 - Nunca editar a mano `LOCAL_PREVIEW.html`, `PROD_INDEX.html` ni `dist/`.
-- Cambiar la matriz de roles cambia la seguridad real: regenerar el SQL y
-  volver a aplicar `supabase_02_rls.sql`.
+- Cambiar la matriz de roles cambia la seguridad real: regenerar el SQL,
+  volver a aplicar `supabase_02_rls.sql` y pasar `npm run test:roles`
+  (comprueba contra Code.gs que lo declarado es lo que ocurre) y
+  `npm run test:rls`. Un módulo nuevo entra solo en esa auditoría.
 
 ## Metodología de desarrollo y despliegue
 
@@ -283,6 +285,7 @@ node generate_preview.js    # LOCAL_PREVIEW.html + PROD_INDEX.html
 npm test                    # modulo:check + RLS + Apps Script + vistas generadas (jsdom)
 npm run test:informes       # informe PDF: visor, archivo, borrado y envío
 npm run test:version        # versión en el perfil y OTA desde el botón de sincronizar
+npm run test:roles          # 4 roles × 2 contratas × todos los módulos (quién ve qué)
 ```
 
 Y, antes de publicar, la lista de comprobación de `references/despliegue.md` §8.
