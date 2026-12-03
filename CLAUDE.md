@@ -75,6 +75,10 @@ node generate_preview.js   # Lee Index.html, resuelve todos los <?!= include() ?
 
 **Después de cualquier cambio** en `00_Config/` o módulos, ejecutar el build antes de probar o desplegar.
 
+**Metodología completa** —ciclo de un cambio, pruebas, orden de publicación
+(Code.gs → app), Apps Script, Vercel, OTA, APK, configurar la OTA desde cero y
+los fallos ya vividos—: `.claude/skills/motor-pwa-builder/references/despliegue.md`.
+
 ```bash
 npm run build              # build_web.js → dist/ (lo que despliega Vercel)
 npm run modulo:nuevo -- 12_Auditorias "Auditorías"   # crea un módulo completo (ver «Registro de módulos»)

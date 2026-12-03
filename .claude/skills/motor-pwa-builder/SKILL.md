@@ -1,11 +1,12 @@
 ---
 name: motor-pwa-builder
-description: Construye o amplía módulos de MOTOR PWA. Un módulo es UN archivo subconfig que describe datos y vistas; MOTOR_RENDER dibuja Resumen, Edición y Detalle a partir de él. Úsala al crear un módulo, agregar o cambiar campos, columnas, secciones, distintivos de estado, tablas hijas, permisos o registro.
+description: Construye, prueba y despliega MOTOR PWA. Un módulo es UN archivo subconfig que describe datos y vistas; MOTOR_RENDER dibuja Resumen, Edición y Detalle a partir de él. Úsala al crear un módulo, agregar o cambiar campos, columnas, secciones, distintivos de estado, tablas hijas, permisos o registro, y también para la metodología de desarrollo y despliegue — pruebas, commit, Apps Script (Code.gs, PROD_INDEX), Vercel, actualización por aire (OTA), APK — o al configurar la OTA en otro proyecto.
 ---
 
 # Motor PWA: constructor de módulos
 
 Lee `../../../CLAUDE.md` antes de empezar. La referencia de las tres vistas generadas está en `references/renderizador.md`.
+**Cómo se desarrolla, se prueba y se publica** (Apps Script, Vercel, OTA, APK, configuración de la OTA y fallos ya vividos): `references/despliegue.md`. Léelo antes de publicar cualquier cosa.
 
 ## Regla número uno
 
@@ -39,9 +40,17 @@ cuatro módulos leían de una propiedad que nadie llenaba y siempre salía vací
 4. **Compilar y probar.** `node generate_preview.js` y `npm test` (las pruebas
    cuentan los módulos del disco: uno nuevo no rompe ninguna y su Resumen,
    Edición y Detalle se recorren solos).
-5. **Desplegar.** Pegar Code.gs y PROD_INDEX.html en Apps Script y publicar
-   versión: la pestaña del módulo se crea sola en la primera petición. En
-   Supabase, aplicar el SQL. Si la empresa tiene plan, activar el módulo en 00_Admin.
+5. **Desplegar, en este orden** (detalle en `references/despliegue.md`):
+   1. Servidor: pegar `Code.gs` en Apps Script y publicar **versión nueva** en
+      la implementación existente; la pestaña se crea sola en la primera
+      petición. En Supabase, aplicar el SQL.
+   2. App: commit + push (Vercel) y `npm run deploy` (OTA: llega a la app
+      instalada sin reinstalar). `PROD_INDEX.html` como `Index.html` si se
+      usa la URL `/exec`.
+   3. Si la empresa tiene plan, activar el módulo en 00_Admin.
+   Al revés (app antes que servidor) el módulo responde «Módulo desconocido
+   en el backend» y lo guardado espera en la cola. Un módulo nuevo **no**
+   necesita APK nuevo salvo que use algo nativo.
 
 ## Plantilla de subconfig
 
@@ -244,6 +253,28 @@ prefiere sobre el motor. Hoy solo lo usan `01_Usuarios` (crea cuentas por
 - Cambiar la matriz de roles cambia la seguridad real: regenerar el SQL y
   volver a aplicar `supabase_02_rls.sql`.
 
+## Metodología de desarrollo y despliegue
+
+Resumen; el detalle, los comandos y las lecciones están en
+`references/despliegue.md`.
+
+1. **Cambio mínimo** en el subconfig o en `00_Config/`; regenerar lo derivado
+   (`gen_appscript.js`, `gen_supabase.js`, `npm run vendor -- -f` si hay icono
+   nuevo) y compilar (`node generate_preview.js`, `npm run build`).
+2. **Probar**: las suites del área, más una prueba nueva por cada fallo
+   corregido que **falle con el código anterior**. Las simulaciones deben
+   comportarse como el dispositivo real o no detectan nada.
+3. **Documentar** lo no obvio en `CLAUDE.md` y en la skill.
+4. **Publicar**: servidor (`Code.gs`) → commit/push → `npm run deploy` (OTA)
+   → `PROD_INDEX.html` si se usa `/exec` → APK solo si hubo cambio nativo o
+   en el propio actualizador.
+5. **Verificar en el teléfono**: «Ver mi perfil» → «Versión de la app» muestra
+   la versión y si vino «por aire».
+
+Dos reglas que ya rompieron la OTA: `AppState`/`PWA_SKILLS` son `const` (usar
+`typeof AppState`, nunca `window.AppState`), y `latest.json` se lee en nativo
+con `CapacitorHttp` (con `fetch` el WebView lo bloquea por CSP y CORS).
+
 ## Antes de dar por terminado
 
 ```bash
@@ -251,7 +282,10 @@ npm run modulo:check        # subconfigs coherentes con Index.html, Code.gs, SQL
 node generate_preview.js    # LOCAL_PREVIEW.html + PROD_INDEX.html
 npm test                    # modulo:check + RLS + Apps Script + vistas generadas (jsdom)
 npm run test:informes       # informe PDF: visor, archivo, borrado y envío
+npm run test:version        # versión en el perfil y OTA desde el botón de sincronizar
 ```
+
+Y, antes de publicar, la lista de comprobación de `references/despliegue.md` §8.
 
 `npm run test:render` carga el bundle real en un DOM y recorre las tres vistas
 de cada módulo: comprueba que se dibujan, que el formulario carga y guarda,
