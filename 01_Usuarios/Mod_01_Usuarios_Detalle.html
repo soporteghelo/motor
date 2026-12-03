@@ -183,7 +183,7 @@ function buscarActualizacionApp(btn) {
   btn.setAttribute('aria-busy', 'true');
   if (icono) icono.classList.add('animate-spin');
   document.getElementById('usr-det-version-estado').textContent = 'Buscando…';
-  MOTOR_OTA.buscar().then(function () {
+  MOTOR_OTA.buscar(true).then(function () {
     const e = MOTOR_OTA.estado();
     pintarVersionApp(e.disponible
       ? 'La versión ' + e.disponible + ' ya está descargada: cierra y vuelve a abrir la app para aplicarla.'

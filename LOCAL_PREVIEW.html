@@ -4558,7 +4558,7 @@ function buscarActualizacionApp(btn) {
   btn.setAttribute('aria-busy', 'true');
   if (icono) icono.classList.add('animate-spin');
   document.getElementById('usr-det-version-estado').textContent = 'Buscando…';
-  MOTOR_OTA.buscar().then(function () {
+  MOTOR_OTA.buscar(true).then(function () {
     const e = MOTOR_OTA.estado();
     pintarVersionApp(e.disponible
       ? 'La versión ' + e.disponible + ' ya está descargada: cierra y vuelve a abrir la app para aplicarla.'
@@ -19670,7 +19670,7 @@ window.MOTOR_OTA = (function () {
     return API.notifyAppReady()
       .then(function (r) {
         if (r && r.bundle) {
-          estado.versionActual = r.bundle.version || '';
+          estado.versionActual = versionEnUso(r.bundle);
           console.log('[OTA] bundle confirmado: ' + (estado.versionActual || '(del APK)'));
         }
       })
@@ -19679,8 +19679,38 @@ window.MOTOR_OTA = (function () {
 
   /** Versión en uso: la del bundle descargado o, si es el del APK, la del build. */
   function versionEnUso(bundle) {
+    // El bundle que trae el APK llega como { id: 'builtin', version: <versionName
+    // de Android> } (p. ej. '1.0.0'): esa no es la versión del código web.
     var v = bundle && bundle.version;
-    return (v && v !== 'builtin') ? v : (env.OTA_VERSION || '');
+    var integrado = !bundle || bundle.id === 'builtin' || !v || v === 'builtin';
+    return integrado ? (env.OTA_VERSION || '') : v;
+  }
+
+  /**
+   * Lee latest.json. En la app instalada se pide en NATIVO (CapacitorHttp):
+   * con fetch el WebView lo bloquea dos veces — la CSP no permite github.com
+   * en connect-src, y GitHub redirige a release-assets.githubusercontent.com,
+   * que no envía cabeceras CORS. Daba «Failed to fetch» en el teléfono. La
+   * petición nativa no pasa por CSP ni CORS (como la descarga del zip, que ya
+   * la hace el plugin). fetch queda como respaldo si el plugin no está.
+   */
+  function leerLatest(url) {
+    var http = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorHttp;
+    if (nativo && http && typeof http.get === 'function') {
+      return http.get({ url: url, responseType: 'text', headers: { 'Cache-Control': 'no-cache' } })
+        .then(function (r) {
+          if (!r || r.status < 200 || r.status >= 300) throw new Error('latest.json respondió HTTP ' + (r && r.status));
+          var d = r.data;
+          if (typeof d === 'string') {
+            try { d = JSON.parse(d); } catch (e) { throw new Error('latest.json no es JSON válido.'); }
+          }
+          return d;
+        });
+    }
+    return fetch(url, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('latest.json respondió HTTP ' + r.status);
+      return r.json();
+    });
   }
 
   /**
@@ -19708,11 +19738,7 @@ window.MOTOR_OTA = (function () {
       .then(function (actual) {
         estado.versionActual = versionEnUso(actual && actual.bundle);
         estado.versionNativa = (actual && actual.native) || '';
-        return fetch(raiz + '/latest.json?t=' + Date.now(), { cache: 'no-store' });
-      })
-      .then(function (r) {
-        if (!r.ok) throw new Error('latest.json respondió HTTP ' + r.status);
-        return r.json();
+        return leerLatest(raiz + '/latest.json?t=' + Date.now());
       })
       .then(function (j) {
         info = j || {};
@@ -19749,9 +19775,9 @@ window.MOTOR_OTA = (function () {
       })
       .catch(function (e) {
         var m = (e && e.message) || String(e);
-        estado.motivo = m;
+        estado.motivo = 'No se pudo comprobar si hay una versión nueva (' + m + '). Revisa la señal e inténtalo de nuevo.';
         console.warn('[OTA] sin actualizar: ' + m);
-        if (manual && !silencioso) avisar('No se pudo buscar la actualización: ' + m, 'error', 7000);
+        if (manual && !silencioso) avisar(estado.motivo, 'error', 7000);
         return null;
       });
   }
@@ -19834,7 +19860,9 @@ window.MOTOR_OTA = (function () {
     comprobar: comprobar,
     aplicar: aplicar,
     estado: function () { return JSON.parse(JSON.stringify(estado)); },
-    buscar: function () { return buscar(true); },
+    // silencioso: sin avisos emergentes (el perfil pinta la respuesta en su
+    // tarjeta; con aviso además salía el mismo mensaje dos veces).
+    buscar: function (silencioso) { return buscar(true, !!silencioso); },
     /**
      * Versión que está corriendo ahora (la del bundle OTA, o la del APK si
      * aún no recibió ninguno). En el navegador, la del build. La usa la

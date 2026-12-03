@@ -220,6 +220,17 @@ GitHub responde a esas URL con un 302 hacia `release-assets.githubusercontent.co
 No es problema: OkHttp (el cliente del plugin) sigue redirecciones por
 defecto, y el salto es https, así que pasa el `httpsOnly` del plugin.
 
+**`latest.json` se lee en nativo (`CapacitorHttp`), nunca con `fetch`.** Desde
+el WebView, `fetch` a GitHub falla dos veces: la CSP no permite `github.com`
+en `connect-src` y `release-assets.githubusercontent.com` no envía cabeceras
+CORS. El teléfono mostraba «Failed to fetch». La petición nativa no pasa por
+CSP ni CORS, igual que la descarga del zip. **No añadas GitHub a la CSP para
+«arreglarlo»**: el CORS seguiría bloqueando.
+
+El bundle que trae el APK llega del plugin como `{ id: 'builtin', version:
+'1.0.0' }` (el `versionName` de Android). Su versión real es `OTA_VERSION`
+del build (`versionEnUso`).
+
 Para publicar hace falta **escritura en el repositorio**: `gh auth login` una
 vez, o `GH_TOKEN` en un CI. Nadie más puede: aquí vive código ejecutable, y
 quien pueda escribir ahí ejecuta lo que quiera en los teléfonos de la empresa.

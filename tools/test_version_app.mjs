@@ -51,11 +51,14 @@ const USUARIOS = [
 /** Plugin CapacitorUpdater de mentira. */
 function pluginFalso({ bundle = '1.5.0-actual', nativa = '1.5.0' } = {}) {
   const log = [];
+  // 'builtin' = el código que trae el APK. El plugin real lo describe con el
+  // versionName de Android, no con la versión web: { id:'builtin', version:'1.0.0' }.
+  const desc = bundle === 'builtin' ? { id: 'builtin', version: '1.0.0' } : { id: 'b-' + bundle, version: bundle };
   return {
     log,
     api: {
-      notifyAppReady: () => { log.push('notifyAppReady'); return Promise.resolve({ bundle: { version: bundle } }); },
-      current: () => Promise.resolve({ bundle: { version: bundle }, native: nativa }),
+      notifyAppReady: () => { log.push('notifyAppReady'); return Promise.resolve({ bundle: desc }); },
+      current: () => Promise.resolve({ bundle: desc, native: nativa }),
       download: (o) => { log.push('download:' + o.version); return Promise.resolve({ id: 'b-' + o.version, version: o.version }); },
       next: (o) => { log.push('next:' + o.id); return Promise.resolve(); },
       set: (o) => { log.push('set:' + o.id); return Promise.resolve(); }
@@ -92,11 +95,21 @@ async function montar({ apk = null, latest = null, versionServidor = null, usuar
       w.fetch = (u) => {
         u = String(u); fetches.push(u);
         const json = (obj) => Promise.resolve({ ok: !!obj, status: obj ? 200 : 404, json: () => Promise.resolve(obj) });
-        if (u.includes('latest.json')) return json(latest);
+        if (u.includes('latest.json')) return Promise.reject(new TypeError('Failed to fetch'));
         if (u.includes('/ota-version.json')) return json(versionServidor ? { version: versionServidor } : null);
         return json(null);
       };
-      if (apk) w.Capacitor = { isNativePlatform: () => true, Plugins: { CapacitorUpdater: apk.api } };
+      // Como en el teléfono: latest.json se pide en nativo (CapacitorHttp).
+      // fetch hacia github.com falla en el WebView (CSP + CORS), así que aquí
+      // también falla: si el código volviera a usarlo, la prueba lo detecta.
+      const nativoHttp = {
+        get: (o) => {
+          fetches.push('NATIVO ' + o.url);
+          if (!String(o.url).includes('latest.json')) return Promise.resolve({ status: 404, data: '' });
+          return Promise.resolve({ status: latest ? 200 : 404, data: latest ? JSON.stringify(latest) : '' });
+        }
+      };
+      if (apk) w.Capacitor = { isNativePlatform: () => true, Plugins: { CapacitorUpdater: apk.api, CapacitorHttp: nativoHttp } };
     }
   });
   const w = dom.window, d = w.document;
@@ -178,6 +191,31 @@ seccion('Perfil · «Buscar actualización»');
   app.d.getElementById('usr-det-version-btn').click();
   await app.esperar(80);
   log(/reinstalar/i.test(texto(app.d, 'usr-det-version-estado')), 'Exige APK nuevo: avisa de reinstalar', texto(app.d, 'usr-det-version-estado'));
+}
+
+seccion('Perfil · APK recién instalado (sin ninguna OTA aplicada)');
+{
+  const p = pluginFalso({ bundle: 'builtin' });
+  const app = await montar({ apk: p, latest: { version: VERSION_BUILD, url: 'https://x/b.zip', sha256: 'a'.repeat(64) } });
+  await abrirPerfil(app);
+  const v = texto(app.d, 'usr-det-version-v');
+  log(v === VERSION_BUILD, 'Muestra la versión del código que trae el APK, no el versionName «1.0.0»', v);
+  app.d.getElementById('usr-det-version-btn').click();
+  await app.esperar(80);
+  log(/última versión/i.test(texto(app.d, 'usr-det-version-estado')), 'Si es la publicada, dice que está al día', texto(app.d, 'usr-det-version-estado'));
+  log(!p.log.some(l => l.startsWith('download:')), 'No vuelve a descargar la versión que ya trae', p.log.join(' | '));
+  log(app.fetches.some(u => u.startsWith('NATIVO ') && u.includes('latest.json')), 'latest.json se pide en nativo (CapacitorHttp)');
+  log(!app.fetches.some(u => !u.startsWith('NATIVO ') && u.includes('latest.json')), 'y nunca con fetch, que el WebView bloquea (CSP + CORS)');
+  log(app.w.__avisos.length === 0, 'Desde el perfil no saca avisos emergentes (la respuesta va en la tarjeta)', app.w.__avisos.join(' | '));
+}
+{
+  const p = pluginFalso({ bundle: 'builtin' });
+  const app = await montar({ apk: p, latest: null });
+  await abrirPerfil(app);
+  app.d.getElementById('usr-det-version-btn').click();
+  await app.esperar(80);
+  const est = texto(app.d, 'usr-det-version-estado');
+  log(/no se pudo comprobar/i.test(est) && /señal/i.test(est), 'Sin servidor: lo explica en lenguaje claro', est);
 }
 
 seccion('Perfil · ajeno y navegador');
