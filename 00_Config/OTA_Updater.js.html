@@ -37,6 +37,7 @@ window.MOTOR_OTA = (function () {
     activo: nativo && !!API,
     versionActual: '',
     versionNativa: '',
+    origen: '',            // 'apk' = código del instalador · 'ota' = recibido por aire
     disponible: null,      // versión ya descargada, lista para el próximo arranque
     disponibleId: null,    // id del bundle descargado (para aplicarlo con set())
     reinstalar: false,     // la versión nueva exige un APK más nuevo
@@ -101,6 +102,7 @@ window.MOTOR_OTA = (function () {
     // de Android> } (p. ej. '1.0.0'): esa no es la versión del código web.
     var v = bundle && bundle.version;
     var integrado = !bundle || bundle.id === 'builtin' || !v || v === 'builtin';
+    estado.origen = integrado ? 'apk' : 'ota';
     return integrado ? (env.OTA_VERSION || '') : v;
   }
 

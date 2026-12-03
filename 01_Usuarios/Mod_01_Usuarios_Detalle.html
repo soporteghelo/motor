@@ -86,6 +86,7 @@
                 Versión de la app
              </h3>
              <p id="usr-det-version-v" class="text-sm font-bold text-on-surface break-all">—</p>
+             <p id="usr-det-version-origen" class="text-[12px] font-bold text-secondary flex items-center gap-1 mt-0.5" style="display:none;"></p>
              <p id="usr-det-version-estado" class="text-[12px] text-on-surface-variant leading-snug mt-1" aria-live="polite"></p>
              <button type="button" id="usr-det-version-btn" onclick="buscarActualizacionApp(this)"
                 class="w-full h-10 mt-3 rounded-xl border border-outline-variant text-[11px] font-black text-on-surface hover:bg-surface-container transition-colors flex items-center justify-center gap-1.5">
@@ -167,6 +168,14 @@ function pintarVersionApp(mensaje) {
   btn.style.display = instalada ? '' : 'none';
   (ota ? ota.version() : Promise.resolve('')).then(function (ver) {
     v.textContent = ver || (typeof AppState !== 'undefined' ? 'v' + AppState.VERSION : '—');
+    // De dónde viene el código en uso: comprueba a simple vista que la
+    // actualización por aire se aplicó (pasa de «APK» a «por aire»).
+    const origen = document.getElementById('usr-det-version-origen');
+    if (origen) {
+      const o = instalada ? (ota.estado().origen || '') : '';
+      origen.style.display = o ? '' : 'none';
+      origen.textContent = o === 'ota' ? '✓ Recibida por actualización por aire' : (o === 'apk' ? 'Incluida en el APK instalado' : '');
+    }
     if (mensaje) { est.textContent = mensaje; return; }
     const e = ota ? ota.estado() : {};
     if (!instalada) est.textContent = 'En el navegador la app se actualiza sola al recargar la página.';

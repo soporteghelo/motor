@@ -154,6 +154,7 @@ for (const u of USUARIOS) {
   const { d } = app;
   log(visible(d, 'usr-det-version'), u.Rol + ': la tarjeta «Versión de la app» aparece en su perfil');
   log(texto(d, 'usr-det-version-v') === '1.5.0-d09e4e3b9d', u.Rol + ': muestra la versión OTA en uso', texto(d, 'usr-det-version-v'));
+  log(/por aire/i.test(texto(d, 'usr-det-version-origen')), u.Rol + ': indica que la recibió por actualización por aire', texto(d, 'usr-det-version-origen'));
   log(visible(d, 'usr-det-version-btn'), u.Rol + ': tiene el botón «Buscar actualización»');
 }
 
@@ -200,6 +201,7 @@ seccion('Perfil · APK recién instalado (sin ninguna OTA aplicada)');
   await abrirPerfil(app);
   const v = texto(app.d, 'usr-det-version-v');
   log(v === VERSION_BUILD, 'Muestra la versión del código que trae el APK, no el versionName «1.0.0»', v);
+  log(/incluida en el apk/i.test(texto(app.d, 'usr-det-version-origen')), 'Indica que el código viene del APK', texto(app.d, 'usr-det-version-origen'));
   app.d.getElementById('usr-det-version-btn').click();
   await app.esperar(80);
   log(/última versión/i.test(texto(app.d, 'usr-det-version-estado')), 'Si es la publicada, dice que está al día', texto(app.d, 'usr-det-version-estado'));
@@ -231,6 +233,7 @@ seccion('Perfil · ajeno y navegador');
   log(visible(app.d, 'usr-det-version'), 'Navegador: la tarjeta aparece');
   log(!!VERSION_BUILD && texto(app.d, 'usr-det-version-v') === VERSION_BUILD, 'Navegador: muestra la versión del despliegue', texto(app.d, 'usr-det-version-v') + ' vs ' + VERSION_BUILD);
   log(!visible(app.d, 'usr-det-version-btn'), 'Navegador: sin botón (ahí no hay OTA)');
+  log(!visible(app.d, 'usr-det-version-origen'), 'Navegador: no muestra origen (no hay APK ni OTA)');
 }
 
 // =========================================================================
