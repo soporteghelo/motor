@@ -250,6 +250,24 @@ const AppState = {
   },
 
   /**
+   * Sesión CADUCADA (no revocada): se bloquea en vez de borrarla. Hay que
+   * volver a escribir la contraseña, pero el dispositivo conserva lo que
+   * necesita para que eso funcione SIN señal: la credencial de reingreso
+   * offline (PBKDF2), los datos de la cuenta, los borradores y los informes
+   * pendientes. Antes se hacía localStorage.clear(): un turno de 12 h dentro
+   * de mina pasaba las 8 h de sesión y el trabajador quedaba fuera de la app
+   * hasta tener red. Mientras está bloqueada no se sincroniza nada
+   * (sesionListaParaSync) y solo se ve el Login. La revocación (CESADO,
+   * FORCE_LOGOUT) y el cierre voluntario siguen usando clearSession().
+   */
+  bloquearSesion: function() {
+    localStorage.setItem('pwa_sesion_bloqueada', '1');
+  },
+  sesionBloqueada: function() {
+    return localStorage.getItem('pwa_sesion_bloqueada') === '1';
+  },
+
+  /**
    * @param {boolean} borrarDatosLocales  true solo en un cierre de sesión
    *   VOLUNTARIO ya confirmado: borra también la cola offline. Al expirar la
    *   sesión o revocarse el acceso NO se borra, para no perder registros de

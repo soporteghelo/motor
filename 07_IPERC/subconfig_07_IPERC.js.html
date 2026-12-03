@@ -67,6 +67,17 @@ var SUBCONFIG_07_IPERC = {
         placeholder: "Medidas concretas, no genéricas" }
     ],
 
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "riesgos", titulo: "Matriz IPERC", sub: "Riesgos y controles", icono: "grid_view", acento: "violet", orden: 60 },
+    Busqueda: "Buscar por proceso, área, tarea...",
+    Flujo: { estado: "Estado", abiertos: ["Borrador", "En revisión", "Requiere actualización"] },
+    Responsables: ["Elaborado_Por", "Revisado_Por"],
+
     // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
     // PERMISOS.matriz() le concede todo por jerarquía.
     // alcance: todos | responsable | propios  →  qué registros ve el rol

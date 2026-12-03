@@ -20,19 +20,28 @@ cuatro módulos leían de una propiedad que nadie llenaba y siempre salía vací
 
 ## Crear un módulo nuevo
 
-1. **Carpeta y subconfig.** `11_MiModulo/subconfig_11_MiModulo.js.html` con
-   `Config_Modular`, `Variables` y `Vistas` (ver plantilla abajo).
-2. **Registro.** Una línea en `00_Config/Index.html`, dentro de `#module-registry`:
-   ```html
-   <?!= include('11_MiModulo/subconfig_11_MiModulo.js'); ?>
+1. **Un comando.** Elige un prefijo numérico libre (el 04 ya está repetido):
+   ```bash
+   npm run modulo:nuevo -- 12_MiModulo "Mi Módulo"
    ```
-   No hace falta tocar el menú, el panel ni el router: el módulo aparece solo
-   (`PERMISOS.modulos()` lo descubre y le da tarjeta y enlace con su
-   `Titulo` y `Card_Icon`). Solo se escribe un enlace a mano si se quiere en
-   un sitio concreto, y entonces lleva `data-modulo="11_MiModulo"`.
-3. **Base de datos.** `node tools/gen_supabase.js` y aplicar el SQL. El
-   esquema, las políticas RLS y el aislamiento de archivos salen del subconfig.
-4. **Compilar y probar.** `node generate_preview.js` y `npm test`.
+   Crea `12_MiModulo/subconfig_12_MiModulo.js.html` desde una plantilla con
+   todas las claves, añade su `include` en `#module-registry` de
+   `00_Config/Index.html`, regenera Code.gs (ESQUEMA) y el SQL, rehace la
+   fuente de iconos si hace falta, pasa el validador y genera PROD_INDEX.html.
+   No hace falta tocar el menú, el panel ni el router.
+2. **Ajusta el subconfig** (`Variables`, `Vistas`, `Menu`, `Flujo`,
+   `Responsables`, roles; ver plantilla abajo). Tras cambiar `Variables` o
+   `Responsables`: `node tools/gen_appscript.js && node tools/gen_supabase.js`.
+3. **Valida:** `npm run modulo:check`. Atrapa lo que se dibuja «bien» pero
+   está mal: un estado de `Flujo` mal escrito, un responsable que no es campo,
+   un campo obligatorio fuera de las secciones, un icono fuera de la fuente,
+   Code.gs sin regenerar.
+4. **Compilar y probar.** `node generate_preview.js` y `npm test` (las pruebas
+   cuentan los módulos del disco: uno nuevo no rompe ninguna y su Resumen,
+   Edición y Detalle se recorren solos).
+5. **Desplegar.** Pegar Code.gs y PROD_INDEX.html en Apps Script y publicar
+   versión: la pestaña del módulo se crea sola en la primera petición. En
+   Supabase, aplicar el SQL. Si la empresa tiene plan, activar el módulo en 00_Admin.
 
 ## Plantilla de subconfig
 
@@ -51,6 +60,21 @@ var SUBCONFIG_11_MIMODULO = {
       { name: "Item",   label: "Ítem",   type: "text",   colSpan: "md:col-span-5" },
       { name: "Cumple", label: "Cumple", type: "select", options: ["Sí", "No"] }
     ],
+
+    // Panel y menú lateral: grupo (campo | riesgos | gestion | otros), orden de
+    // uso diario (los 4 primeros van a la vista del menú lateral), subtítulo,
+    // icono y acento (los --acc-* de renderMenu). Sin Menu: «Más módulos».
+    Menu: { grupo: "campo", titulo: "Mi Módulo", sub: "Para qué sirve",
+            icono: "widgets", acento: "blue", orden: 60 },
+    Busqueda: "Buscar por área, responsable...",
+    // Pendientes y vencidos del menú lateral. abiertos = los estados que
+    // siguen vivos; plazo = la fecha que vence (o vencido: { ...cond }).
+    // Sin Flujo se adivina por el nombre del estado, y se equivoca.
+    Flujo: { estado: "Estado", abiertos: ["Abierto"], plazo: "Fecha" },
+    // Campos con el DNI de quien también ve el registro (alcance
+    // "responsable"). La misma lista para Code.gs, el RLS y el navegador.
+    Responsables: ["Responsable_DNI"],
+
     AdminRole:      { canCreate: true,  canRead: true, canUpdate: true,  canDelete: true,  alcance: "todos" },
     SupervisorRole: { canCreate: true,  canRead: true, canUpdate: true,  canDelete: false, alcance: "responsable" },
     TrabajadorRole: { canCreate: true,  canRead: true, canUpdate: false, canDelete: false, alcance: "propios" }
@@ -141,7 +165,8 @@ Qué implica al crear o cambiar un módulo:
 
 - El documento sale de `Variables` y de `Relational_Fields`: un campo nuevo
   aparece en el informe sin tocar nada. Para un formato propio (como el Flash
-  Report de `05_Incidentes`) se añade una rama en `plantillaBase()`.
+  Report de `05_Incidentes`) el módulo declara el gancho
+  `pdf(modulo, ajustes)` y devuelve su plantilla; el núcleo no nombra módulos.
 - Un **módulo nuevo** entra en las políticas del bucket al ejecutar
   `node tools/gen_supabase.js` y aplicar `supabase_03_storage.sql`.
 - No llames a `window.open()` ni a `window.print()` desde un módulo para
@@ -170,7 +195,10 @@ MOTOR_HOOKS["11_MiModulo"] = {
   detalle:  function (ctx) { /* ctx.registro, ctx.root */ },
 
   // Último filtro antes de encolar; devolver false cancela el guardado
-  antesDeGuardar: function (ctx) { ctx.datos.Total = String(ctx.hijos.length); return true; }
+  antesDeGuardar: function (ctx) { ctx.datos.Total = String(ctx.hijos.length); return true; },
+
+  // Informe PDF con formato propio (opcional): devuelve la plantilla
+  pdf: function (modulo, ajustes) { return PDF_TEMPLATE.plantillaFlashReport(modulo, ajustes); }
 };
 ```
 
@@ -219,8 +247,9 @@ prefiere sobre el motor. Hoy solo lo usan `01_Usuarios` (crea cuentas por
 ## Antes de dar por terminado
 
 ```bash
+npm run modulo:check        # subconfigs coherentes con Index.html, Code.gs, SQL e iconos
 node generate_preview.js    # LOCAL_PREVIEW.html + PROD_INDEX.html
-npm test                    # RLS + Apps Script + vistas generadas (jsdom)
+npm test                    # modulo:check + RLS + Apps Script + vistas generadas (jsdom)
 npm run test:informes       # informe PDF: visor, archivo, borrado y envío
 ```
 

@@ -314,82 +314,120 @@ const PWA_SKILLS = {
    * @param {string} originModule - Módulo de donde extraer (ej: '01_Usuarios')
    * @param {string} columnLabel - Columna para mostrar (ej: 'Nombre_Completo')
    * @param {string} columnValue - Columna para guardar (ej: 'DNI')
+   * @param {{column:string, value:string}} [sliceConfig] - solo las filas con column = value
+   *
+   * Pide UNA página de hasta REF_LIMITE filas. Si el origen cabe entero, la
+   * lista está completa; si no, el buscador del desplegable pregunta al
+   * servidor al escribir (SKILL 28, `_sbRemoto`). Antes se descargaba la tabla
+   * de origen entera en cada formulario.
+   *
+   * La copia (solo valor y etiqueta) vive en MOTOR_CACHE.guardarRef, nunca en
+   * localStorage. Caduca a los REF_TTL: un usuario nuevo o un cambio de rol
+   * aparecen solos. Una copia vencida se sirve al instante (sirve sin
+   * conexión) y se renueva por detrás.
    */
+  REF_LIMITE: 500,
+  REF_TTL: 10 * 60 * 1000,
+
   loadRelationalOptions: async function(selectId, originModule, columnLabel, columnValue, sliceConfig) {
     const select = document.getElementById(selectId);
     if (!select) return;
 
     select.innerHTML = '<option value="">Cargando...</option>';
+    const slice = (sliceConfig && sliceConfig.column && sliceConfig.value) ? sliceConfig : null;
+    const clave = [originModule, columnValue, columnLabel, slice ? slice.column + '=' + slice.value : ''].join('|');
+    const cache = (typeof MOTOR_CACHE !== 'undefined') ? MOTOR_CACHE : null;
+    const traer = () => this._traerRef(originModule, columnLabel, columnValue, slice);
 
     try {
-      const cacheKey = `refdata_${originModule}`;
-      const stampKey = `${cacheKey}_t`;
-      const TTL = 10 * 60 * 1000;   // 10 minutos
-
-      let data = null;
-      const cached = localStorage.getItem(cacheKey);
-      if (cached) { try { data = JSON.parse(cached); } catch(e) {} }
-
-      // El caché tenía vida infinita: un usuario nuevo (o un cambio de rol)
-      // no aparecía NUNCA en los desplegables hasta limpiar el navegador.
-      // Ahora caduca; y si está vigente se sirve al instante y se refresca
-      // por detrás, para no hacer esperar al usuario.
-      const sello  = parseInt(localStorage.getItem(stampKey) || '0', 10);
-      const vigente = data && data.length && (Date.now() - sello) < TTL;
-
-      const traer = () => DataService.read(originModule)
-        .then(res => {
-          if (res && res.status === 'OK' && Array.isArray(res.payload)) {
-            localStorage.setItem(cacheKey, JSON.stringify(res.payload));
-            localStorage.setItem(stampKey, String(Date.now()));
-            return res.payload;
-          }
-          return null;
-        })
-        .catch(() => null);
-
-      if (vigente) {
-        traer().then(frescos => {
-          // Solo se repinta si la lista cambió y el select sigue en pantalla
-          if (frescos && document.body.contains(select) &&
-              JSON.stringify(frescos) !== JSON.stringify(data)) {
-            const elegido = select.value;
-            this.loadRelationalOptions(selectId, originModule, columnLabel, columnValue, sliceConfig)
-                .then(() => { if (elegido) select.value = elegido; });
-          }
-        });
+      let copia = cache ? await cache.leerRef(clave) : null;
+      if (copia) {
+        if (Date.now() - (copia.fecha || 0) >= this.REF_TTL) {
+          const anterior = copia;
+          traer().then(fresca => {
+            if (!fresca) return;
+            if (cache) cache.guardarRef(clave, fresca);
+            // Solo se repinta si la lista cambió y el select sigue en pantalla
+            if (document.body.contains(select) &&
+                JSON.stringify(fresca.opciones) !== JSON.stringify(anterior.opciones)) {
+              const elegido = select.value;
+              this._pintarRef(select, fresca, originModule, columnLabel, columnValue, slice);
+              if (elegido) this._conservarValorRef(select, elegido);
+            }
+          });
+        }
       } else {
-        const frescos = await traer();
-        if (frescos) data = frescos;
+        copia = await traer();
+        if (copia && cache) cache.guardarRef(clave, copia);
+        // Sin red y sin copia propia: la última copia sin conexión del módulo
+        // de origen (la de su Resumen), por incompleta que sea.
+        if (!copia && cache) {
+          const filas = await cache.leer(originModule).catch(() => []);
+          if (filas && filas.length) {
+            copia = { opciones: this._proyectarRef(filas, columnLabel, columnValue, slice), completa: true, fecha: 0 };
+          }
+        }
       }
 
-      if (!data || data.length === 0) {
+      if (!copia || !copia.opciones.length) {
         select.innerHTML = '<option value="">Sin datos disponibles</option>';
         return;
       }
-
-      let filteredData = data;
-      if (sliceConfig && sliceConfig.column && sliceConfig.value) {
-        filteredData = data.filter(row =>
-          String(row[sliceConfig.column]).toLowerCase() === String(sliceConfig.value).toLowerCase()
-        );
-      }
-
-      // Lista de otro módulo: siempre con buscador, por pocas opciones que
-      // tenga hoy (ver «SKILL 28» al final de este archivo).
-      select.setAttribute('data-buscador', '');
-      select.innerHTML = '<option value="">Seleccione...</option>';
-      filteredData.forEach(row => {
-        const opt = document.createElement('option');
-        opt.value = row[columnValue] || '';
-        opt.textContent = row[columnLabel] || row[columnValue] || '';
-        select.appendChild(opt);
-      });
-
+      this._pintarRef(select, copia, originModule, columnLabel, columnValue, slice);
     } catch (err) {
       console.error(`Error cargando opciones relacionales para ${selectId}:`, err);
       select.innerHTML = '<option value="">Error al cargar</option>';
     }
+  },
+
+  /** Una página del origen → { opciones, completa, fecha }. null si no hubo respuesta. */
+  _traerRef: async function(origen, etiqueta, valor, slice) {
+    let res;
+    try { res = await DataService.query(origen, { limite: this.REF_LIMITE, desde: 0 }); }
+    catch (e) { return null; }
+    if (!res || res.status !== 'OK' || !Array.isArray(res.payload)) return null;
+    const total = (typeof res.total === 'number') ? res.total : res.payload.length;
+    return { opciones: this._proyectarRef(res.payload, etiqueta, valor, slice),
+             completa: res.payload.length >= total, fecha: Date.now() };
+  },
+
+  /** Filas → [{ v, e }]: solo lo que el desplegable necesita. */
+  _proyectarRef: function(filas, etiqueta, valor, slice) {
+    const vistos = {};
+    return (filas || []).filter(row => row && (!slice ||
+      String(row[slice.column]).toLowerCase() === String(slice.value).toLowerCase()))
+      .map(row => ({ v: String(row[valor] == null ? '' : row[valor]), e: String(row[etiqueta] || row[valor] || '') }))
+      .filter(o => o.v !== '' && !vistos[o.v] && (vistos[o.v] = true));
+  },
+
+  _pintarRef: function(select, copia, origen, etiqueta, valor, slice) {
+    // Lista de otro módulo: siempre con buscador, por pocas opciones que
+    // tenga hoy (ver «SKILL 28» al final de este archivo).
+    select.setAttribute('data-buscador', '');
+    select.innerHTML = '<option value="">Seleccione...</option>';
+    copia.opciones.forEach(o => {
+      const opt = document.createElement('option');
+      opt.value = o.v;
+      opt.textContent = o.e;
+      select.appendChild(opt);
+    });
+    // Origen más grande que una página: el buscador consulta al servidor.
+    select._sbRemoto = copia.completa ? null : (texto) =>
+      DataService.query(origen, { busqueda: texto, limite: 30, desde: 0 })
+        .then(r => (r && r.status === 'OK') ? this._proyectarRef(r.payload, etiqueta, valor, slice) : [])
+        .catch(() => []);
+  },
+
+  /** Deja elegido `valor` aunque no venga en la lista (se añade como opción). */
+  _conservarValorRef: function(select, valor, etiqueta) {
+    if (!valor) return;
+    if (!Array.from(select.options).some(o => o.value === String(valor))) {
+      const opt = document.createElement('option');
+      opt.value = String(valor);
+      opt.textContent = etiqueta || String(valor);
+      select.appendChild(opt);
+    }
+    select.value = String(valor);
   },
 
   // -----------------------------------------------------------------------
@@ -2057,6 +2095,37 @@ const PWA_SKILLS = {
 
     var act = -1;   // opción resaltada dentro de lo pintado
 
+    // Origen REF más grande que una página: la lista trae solo una parte y
+    // lo que falta se pregunta al servidor al escribir. sel._sbRemoto lo pone
+    // loadRelationalOptions; devuelve [{ v, e }]. Las coincidencias entran
+    // como <option> del select real, así que elegirlas es igual que siempre.
+    var buscando = false, temporizador = null, ultima = '';
+    function buscarRemoto(q) {
+      if (typeof sel._sbRemoto !== 'function') return;
+      var t = String(q || '').trim();
+      clearTimeout(temporizador);
+      if (t.length < 2 || norm(t) === ultima) { buscando = false; return; }
+      buscando = true;
+      temporizador = setTimeout(function () {
+        ultima = norm(t);
+        Promise.resolve(sel._sbRemoto(t)).then(function (ops) {
+          var hay = {};
+          Array.prototype.forEach.call(sel.options, function (o) { hay[o.value] = true; });
+          (ops || []).forEach(function (o) {
+            if (!o || o.v == null || o.v === '' || hay[o.v]) return;
+            var op = document.createElement('option');
+            op.value = String(o.v);
+            op.textContent = o.e || String(o.v);
+            sel.appendChild(op);
+            hay[o.v] = true;
+          });
+        }).catch(function () {}).then(function () {
+          buscando = false;
+          if (!lista.hidden && norm(input.value.trim()) === ultima) pintar(input.value);
+        });
+      }, 250);
+    }
+
     function textoActual() {
       var o = sel.options[sel.selectedIndex];
       return (o && o.value !== '') ? o.textContent : '';
@@ -2080,7 +2149,7 @@ const PWA_SKILLS = {
         return !t || norm(o.textContent).indexOf(t) >= 0 || norm(o.value).indexOf(t) >= 0;
       });
       if (!ops.length) {
-        lista.innerHTML = '<li class="sb-vacio">Sin coincidencias</li>';
+        lista.innerHTML = '<li class="sb-vacio">' + (buscando ? 'Buscando…' : 'Sin coincidencias') + '</li>';
         act = -1;
         input.removeAttribute('aria-activedescendant');
         return;
@@ -2122,6 +2191,7 @@ const PWA_SKILLS = {
     input.addEventListener('click', abrir);
     input.addEventListener('input', function () {
       if (lista.hidden) { lista.hidden = false; input.setAttribute('aria-expanded', 'true'); }
+      buscarRemoto(input.value);
       pintar(input.value);
     });
     input.addEventListener('keydown', function (e) {

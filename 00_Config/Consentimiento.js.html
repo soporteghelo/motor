@@ -98,8 +98,8 @@ const CONSENTIMIENTO = {
       const r = await DataService.read('01_Usuarios');
       if (r && r.status === 'OK' && Array.isArray(r.payload)) filas = r.payload;
     } catch (e) { filas = null; }
-    if (!filas) {
-      try { filas = JSON.parse(localStorage.getItem('refdata_01_Usuarios') || 'null'); } catch (e) { filas = null; }
+    if (!filas && typeof MOTOR_CACHE !== 'undefined') {
+      try { filas = await MOTOR_CACHE.leer('01_Usuarios'); } catch (e) { filas = null; }
     }
     if (!Array.isArray(filas)) return null;
     return filas.find(u => String(u.DNI) === String(yo.DNI)) || null;
@@ -396,7 +396,8 @@ const CONSENTIMIENTO = {
     // ya quedó puesto en localStorage).
     if (typeof pushToQueue === 'function') await pushToQueue('01_Usuarios', 'SYNC_OFFLINE_QUEUE', fila);
     else await DataService.update('01_Usuarios', fila);
-    localStorage.removeItem('refdata_01_Usuarios');
+    if (typeof MOTOR_CACHE !== 'undefined') MOTOR_CACHE.borrar('01_Usuarios');
+    else localStorage.removeItem('refdata_01_Usuarios');
     if (AppState.User && d.Nombre) AppState.updateSession({ Nombre: d.Nombre, Email: d.Email });
   },
 

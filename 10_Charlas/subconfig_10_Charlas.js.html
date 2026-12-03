@@ -39,6 +39,17 @@ var SUBCONFIG_10_CHARLAS = {
       { name: "Area_Asis", label: "Área",   type: "text", colSpan: "md:col-span-2" }
     ],
 
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "campo", titulo: "Charlas 5 minutos", sub: "Comunicación diaria", icono: "campaign", acento: "pink", orden: 40 },
+    Busqueda: "Buscar por tema, área, expositor...",
+    Flujo: { estado: "Estado", abiertos: ["Programada", "No realizada"] },
+    Responsables: ["Expositor_DNI"],
+
     // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
     // PERMISOS.matriz() le concede todo por jerarquía.
     // alcance: todos | responsable | propios  →  qué registros ve el rol

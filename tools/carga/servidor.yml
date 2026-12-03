@@ -1,0 +1,39 @@
+# Carga sobre el servidor: muchos usuarios a la vez, sin navegador.
+#   npx artillery run servidor.yml          (ver README.md: primero preparar.js)
+# La URL real la pone procesador.js (CARGA_URL); `target` solo lo exige Artillery.
+config:
+  target: "http://127.0.0.1:4601"
+  processor: "./procesador.js"
+  http:
+    timeout: 60          # Apps Script real tarda varios segundos con la hoja llena
+  payload:
+    path: "usuarios.csv"
+    fields: ["dni", "password", "rol", "empresa"]
+    skipHeader: true
+    order: sequence
+  phases:
+    - name: calentamiento
+      duration: 20
+      arrivalRate: 1
+    - name: subida
+      duration: 40
+      arrivalRate: 1
+      rampTo: 4
+    - name: pico
+      duration: 30
+      arrivalRate: 4
+
+scenarios:
+  - name: Trabajo de campo
+    flow:
+      - post:
+          url: "/exec"
+          beforeRequest: reqLogin
+          afterResponse: resLogin
+      - loop:
+          - function: elegirModulo
+          - post: { url: "/exec", beforeRequest: reqQuery, afterResponse: resQuery }
+          - post: { url: "/exec", beforeRequest: reqAgg,   afterResponse: resAgg }
+          - post: { url: "/exec", beforeRequest: reqSync,  afterResponse: resSync }
+          - think: 1
+        count: 4

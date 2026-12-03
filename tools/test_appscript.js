@@ -52,6 +52,10 @@ log(esperadas.every(n => hojas.indexOf(n) !== -1) && hojas.indexOf('Hoja 1') ===
 const petar = libro.getSheetByName('08_PETAR');
 log(petar.getRange(1, 1, 1, petar.getLastColumn()).getValues()[0].join(',') === ESQ.modulos['08_PETAR'].campos.join(','),
     'Encabezados de 08_PETAR completos (' + ESQ.modulos['08_PETAR'].campos.length + ' columnas, más de las 26 por defecto)');
+// Un libro admite 10 M de celdas y las vacías cuentan: con la cuadrícula por
+// defecto (1000 × 26) cada pestaña gastaría 26 000 aunque esté vacía.
+log(libro.getSheets().every(h => h.getMaxRows() === 10 && h.getMaxColumns() === Math.max(h.getLastColumn(), 1)),
+    'Cada pestaña nace a su medida: 10 filas y exactamente sus columnas');
 log(libro.getSheetByName('05_Incidentes__ACCIONES').getRange(1, 1).getValues()[0][0] === 'PARENT_UUID', 'Pestaña de detalle con PARENT_UUID');
 const data = raiz.getFoldersByName('DATA').next();
 const subs = [];
@@ -396,6 +400,66 @@ log(totalTrab === leeTrab, 'El conteo del Trabajador coincide con las filas que 
 log(totalTrab < 12, 'Y es menor que el del Admin: el alcance se aplica al agregado');
 log(como('', { action: 'QUERY_DB', moduleName: '03_Inspecciones' }).status === 'INVALID_TOKEN',
     'Sin sesión no se consulta ni se cuenta');
+
+seccion('Varios módulos en una petición (AGG_MULTI, Resumen de trabajo)');
+// Una ejecución de Apps Script para todo el menú lateral en vez de una por
+// módulo; tiene que dar exactamente los mismos números que un AGG_BATCH.
+const cInsp = [{ metrica: 'count', cond: {} }, { metrica: 'count', cond: { Estado_Actual: { neq: 'Cerrado' } } }];
+const cPetar = [{ metrica: 'count', cond: {} }];
+const multi = como(tokA, { action: 'AGG_MULTI', modulos: {
+  '03_Inspecciones': cInsp, '08_PETAR': cPetar, '99_NoExiste': [{ metrica: 'count', cond: {} }]
+}});
+const loteInsp = como(tokA, { action: 'AGG_BATCH', moduleName: '03_Inspecciones', consultas: cInsp });
+const lotePetar = como(tokA, { action: 'AGG_BATCH', moduleName: '08_PETAR', consultas: cPetar });
+log(multi.status === 'OK' &&
+    JSON.stringify(multi.porModulo['03_Inspecciones'].valores) === JSON.stringify(loteInsp.valores) &&
+    JSON.stringify(multi.porModulo['08_PETAR'].valores) === JSON.stringify(lotePetar.valores),
+    'AGG_MULTI da los mismos números que un AGG_BATCH por módulo [' + multi.porModulo['03_Inspecciones'].valores.join(' · ') + ']');
+log(multi.porModulo['99_NoExiste'].status === 'ERROR' && multi.porModulo['08_PETAR'].status === 'OK',
+    'Un módulo desconocido no tumba a los demás');
+const multiT = como(tokTx, { action: 'AGG_MULTI', modulos: { '03_Inspecciones': [{ metrica: 'count', cond: {} }] } });
+log(multiT.porModulo['03_Inspecciones'].valores[0] === String(totalTrab),
+    'Y aplica el alcance del rol: el Trabajador cuenta solo lo suyo (' + multiT.porModulo['03_Inspecciones'].valores[0] + ')');
+log(como('', { action: 'AGG_MULTI', modulos: {} }).status === 'INVALID_TOKEN', 'Sin sesión no responde');
+
+seccion('Pestañas a su medida y estructura automática al cambiar el esquema');
+const especs = env.ejecutar('especHojas_()');
+const medidas = especs.map(e => { const h = libro.getSheetByName(e.nombre); return { e, h }; }).filter(x => x.h);
+log(medidas.every(x => x.h.getMaxColumns() === Math.max(x.e.headers.length, x.h.getLastColumn())),
+    'Tras todo el uso de la prueba, cada pestaña sigue con exactamente sus columnas (' + medidas.length + ')');
+const celdas = env.ejecutar('celdasDelLibro_(libro_())');
+log(celdas < medidas.length * 26000 / 4, 'El libro gasta ' + celdas + ' celdas, no ' + (medidas.length * 26000) + ' de cuadrícula por defecto');
+const verCeldas = G._VerificarProyecto().checks.find(c => c.nombre === 'Celdas del libro');
+log(!!verCeldas && verCeldas.estado === 'ok', '_VerificarProyecto informa las celdas usadas (' + (verCeldas && verCeldas.detalle) + ')');
+
+// Una pestaña vieja con la cuadrícula por defecto: _CompactarHojas la recorta sin tocar datos
+const vieja = libro.getSheetByName('11_Webs');
+vieja.insertRowsAfter(vieja.getMaxRows(), 990); vieja.insertColumnsAfter(vieja.getMaxColumns(), 17);
+const encabezadosWebs = vieja.getRange(1, 1, 1, ESQ.modulos['11_Webs'].campos.length).getValues()[0].join(',');
+G._CompactarHojas();
+log(vieja.getMaxRows() <= 60 && vieja.getMaxColumns() === ESQ.modulos['11_Webs'].campos.length &&
+    vieja.getRange(1, 1, 1, vieja.getMaxColumns()).getValues()[0].join(',') === encabezadosWebs,
+    '_CompactarHojas recupera las celdas vacías de una pestaña antigua y conserva sus encabezados');
+
+// Pegar un Code.gs con un módulo nuevo cambia ESQUEMA.version. La primera
+// petición con sesión debe crear su pestaña sola: antes había que acordarse
+// de ejecutar _CrearProyecto y, si no, el módulo respondía «Falta la pestaña».
+env.ejecutar(`ESQUEMA.modulos['98_Prueba'] = JSON.parse(JSON.stringify(ESQUEMA.modulos['11_Webs']));
+  ESQUEMA.modulos['98_Prueba'].hoja = '98_Prueba'; ESQUEMA.version = 'v-prueba-migracion';`);
+const tras = como(tokA, { action: 'COUNT_DB', moduleName: '98_Prueba' });
+const hojaNueva = libro.getSheetByName('98_Prueba');
+log(tras.status === 'OK' && tras.total === 0 && !!hojaNueva,
+    'La primera petición tras el cambio crea la pestaña del módulo nuevo y responde');
+log(hojaNueva && hojaNueva.getRange(1, 1, 1, hojaNueva.getLastColumn()).getValues()[0].join(',') === ESQ.modulos['11_Webs'].campos.join(','),
+    'Con sus encabezados completos');
+log(data.getFoldersByName('98_Prueba').hasNext(), 'Y su carpeta DATA/98_Prueba');
+log(env.ejecutar('invalidarTabla_(HOJA_CONFIG); leerConfigEmpresa_().esquema') === 'v-prueba-migracion',
+    '_CONFIG queda con el esquema nuevo');
+const migraciones = () => libro.getSheetByName('_AUDITORIA').getRange(1, 1, libro.getSheetByName('_AUDITORIA').getLastRow(), 3)
+  .getValues().filter(f => f[2] === 'MIGRAR_ESQUEMA').length;
+como(tokA, { action: 'COUNT_DB', moduleName: '98_Prueba' });
+como(tokS, { action: 'COUNT_DB', moduleName: '03_Inspecciones' });
+log(migraciones() === 1, 'Migra una sola vez y lo deja en la auditoría (' + migraciones() + ')');
 
 console.log(`\nRESULTADO: ${ok} correctas, ${fallos} fallidas`);
 process.exit(fallos ? 1 : 0);

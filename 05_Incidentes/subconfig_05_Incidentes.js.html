@@ -41,6 +41,17 @@ var SUBCONFIG_05_INCIDENTES = {
       { name: "Estado_Accion",label: "Estado",            type: "text", colSpan: "md:col-span-2" }
     ],
 
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "campo", titulo: "Incidentes", sub: "Registro y seguimiento", icono: "personal_injury", acento: "red", orden: 30 },
+    Busqueda: "Buscar por afectado, área, tipo...",
+    Flujo: { estado: "Estado", abiertos: ["Reportado", "En investigación", "Con acciones abiertas"] },
+    Responsables: ["Trabajador_DNI", "Reportado_Por"],
+
     // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
     // PERMISOS.matriz() le concede todo por jerarquía.
     // alcance: todos | responsable | propios  →  qué registros ve el rol
@@ -197,6 +208,11 @@ var SUBCONFIG_05_INCIDENTES = {
 window.MOTOR_HOOKS = window.MOTOR_HOOKS || {};
 
 MOTOR_HOOKS["05_Incidentes"] = {
+  // Formato propio (Flash Report): la industria espera un banner de severidad
+  // y un orden de secciones específico, no la grilla genérica del informe.
+  pdf: function (modulo, ajustes) {
+    return PDF_TEMPLATE.plantillaFlashReport(modulo, ajustes);
+  },
   resumen: function () {
     MOTOR_RENDER.kpis("05_Incidentes", [
       { tono: "mute", etiqueta: "Este mes",

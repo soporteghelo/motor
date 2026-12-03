@@ -41,6 +41,9 @@ MOTOR/
 ├── tools/ota_publish.js    ← Publica el dist/ como actualización por aire
 ├── tools/ota_zip.js        ← Empaquetador ZIP determinista, sin dependencias
 ├── tools/vendor_cdn.js     ← Baja Tailwind, fuentes, iconos y SheetJS a web/vendor/
+├── tools/nuevo_modulo.js   ← npm run modulo:nuevo: crea y registra un módulo completo
+├── tools/check_modulos.js  ← npm run modulo:check: valida los subconfigs (primer paso de npm test)
+├── tools/subconfigs.js     ← Lee los subconfigs (node:vm) para los dos generadores de backend
 ├── web/vendor/             ← Esas librerías, versionadas: la app abre sin señal
 └── PROD_INDEX.html         ← HTML final bundleado para pegar en GAS
 ```
@@ -74,12 +77,19 @@ node generate_preview.js   # Lee Index.html, resuelve todos los <?!= include() ?
 
 ```bash
 npm run build              # build_web.js → dist/ (lo que despliega Vercel)
-npm test                   # RLS + Apps Script + vistas generadas + captura facial + permisos + OTA
+npm run modulo:nuevo -- 12_Auditorias "Auditorías"   # crea un módulo completo (ver «Registro de módulos»)
+npm run modulo:check       # valida los subconfigs contra el resto del proyecto (sin navegador)
+npm test                   # modulo:check + RLS + Apps Script + vistas + captura facial + permisos + OTA
 npm run test:rostro        # solo la captura facial (panel, respaldo sin cámara, foto de perfil)
 npm run test:ota           # solo la actualización por aire (ver "App instalable")
 npm run test:sync          # cola sin conexión: que lo guardado acabe subiendo
 npm run test:informes      # informe PDF: visor, archivo automático, borrado y envío
 ```
+
+**Carga con varios usuarios a la vez**: `tools/carga/` (Artillery + Playwright,
+dependencias propias, ver su `README.md`). Corre contra el emulador
+`tools/appscript_local.js` y se niega a usar un Apps Script real sin
+`CARGA_REAL=1`. `verificar.js` comprueba que nada se perdió ni duplicó.
 
 Dos suites del `npm test` (`test:seed` y `test:empresas`) necesitan
 `00_Config/Seed_Demo.gs`, que no está en el repositorio: fallan por eso, no
@@ -350,8 +360,24 @@ mínimo de 650 ms**, aunque la subida acabe en 80 ms: es la señal de que se est
 forzando la actualización. Gira el icono (`.sincronizando`), nunca el botón, o
 el número de pendientes daría vueltas con él.
 
+**«No se pudo leer» ≠ «no hay filas».** `DataService.readChildren()` **lanza**
+si no pudo preguntar (sin red, servidor caído); nunca devuelve `[]` por un
+fallo. Guardar sustituye el detalle del servidor, así que una Edición abierta
+sin red con el detalle vacío borraba las filas existentes. Ahora: si el
+registro sigue en la cola se usan las filas encoladas; si no, se piden al
+servidor; si no se pudieron leer, el formulario lo avisa y **no deja guardar**.
+El PDF tampoco se archiva ni se envía sin su detalle.
+
+**Sesión caducada = bloqueada, no borrada.** Al pasar `Session_Timeout` (8 h)
+se pide la contraseña, pero el equipo conserva la credencial offline, la cuenta
+y los borradores (`AppState.bloquearSesion()`): un turno de 12 h en mina puede
+reentrar sin señal. Mientras está bloqueada `showView` solo abre el Login y no
+se sincroniza ni se archiva nada. Revocación y cierre voluntario siguen usando
+`clearSession()`.
+
 `npm run test:sync` cubre todo esto sobre el motor real con un IndexedDB
-simulado. Está comprobado que detecta el fallo descrito: con el código
+simulado. `tools/carga/sin_conexion.js` lo recorre en un navegador real (ver
+`tools/carga/README.md`). Está comprobado que detecta el fallo descrito: con el código
 anterior, cuatro de sus pruebas fallan.
 
 ---
@@ -366,6 +392,7 @@ anterior, cuatro de sus pruebas fallan.
 | `COUNT_DB` | Cuántas filas cumplen una condición, sin devolver ninguna |
 | `AGG_DB` | `count` / `sum` / `max` / `min` / `avg` sobre todas las filas visibles |
 | `AGG_BATCH` | Varios agregados en **una** petición (la fila de KPIs). Lee la hoja una sola vez |
+| `AGG_MULTI` | Los lotes de **varios módulos** en una petición (el Resumen de trabajo del menú lateral). Un módulo que falle no tumba al resto |
 | `READ_DELTA` | Lee solo registros nuevos desde `lastSyncDate` |
 | `SYNC_OFFLINE_QUEUE` | Inserta lote desde cola offline (requiere `subconfig`) |
 | `DELETE_ROWS` | Elimina en cascada padre + hijos por UUID |
@@ -545,6 +572,27 @@ devuelven. El techo práctico de Apps Script son **unos pocos miles de filas por
 módulo**; para decenas de miles hay que usar Supabase, que es donde los índices
 de `supabase_08_rendimiento.sql` hacen su trabajo.
 
+**Lo mismo, entre módulos.** El Resumen de trabajo del menú lateral cuenta
+pendientes y vencidos de todos los módulos con **una** petición
+(`DataService.aggregateMulti` → `AGG_MULTI`), no una por módulo: con 20 módulos
+eran 20 ejecuciones de Apps Script simultáneas por cada apertura del menú.
+Supabase reparte en un `aggregateBatch` por módulo (cada conteo usa un índice);
+el contrato es el mismo. Si el servidor es un Code.gs anterior que no conoce
+`AGG_MULTI`, la fachada cae sola a una petición por módulo: la app llega por
+OTA/Vercel y Code.gs se pega a mano, así que conviven versiones.
+
+**Un libro de Sheets admite 10 M de celdas y las vacías cuentan.** Cada pestaña
+se crea a su medida (sus columnas y 10 filas) y crece de 200 en 200 al
+escribir; la cuadrícula por defecto (1000 × 26) gastaba ~1 M de celdas vacías
+con 20 módulos. `_VerificarProyecto` informa el uso y avisa al pasar del 60 %;
+`_CompactarHojas()` recorta las filas y columnas vacías de pestañas antiguas sin
+tocar datos.
+
+**Pegar un Code.gs con un módulo nuevo basta.** `ESQUEMA.version` cambia y la
+primera petición con sesión crea las pestañas, columnas y carpetas que falten
+(`migrarSiHaceFalta_`, con candado y una sola vez; queda en `_AUDITORIA`).
+`_CrearProyecto` sigue haciendo lo mismo a mano.
+
 ### Copia local sin conexión
 
 **Lo que se guarda sin conexión se ve en el acto.** Al encolar un registro,
@@ -577,7 +625,9 @@ registra `loadResumen_X` / `loadEdicion_X` / `loadDetail_X` por su cuenta.
   estado. Sin él, el motor deduce todo con valores razonables.
 - **`MOTOR_HOOKS[modulo]`** lleva lo que no se puede deducir: indicadores,
   tableros, columnas calculadas y totales (`resumen`, `edicion`, `detalle`,
-  `columnas`, `antesDeGuardar`). Se declara en el mismo subconfig, abriendo con
+  `columnas`, `antesDeGuardar`) y, si el módulo tiene un informe con formato
+  propio, `pdf(modulo, ajustes)` → plantilla (05_Incidentes devuelve su Flash
+  Report). El núcleo no nombra módulos. Se declara en el mismo subconfig, abriendo con
   `window.MOTOR_HOOKS = window.MOTOR_HOOKS || {};` porque los subconfigs se
   cargan antes que el motor.
 
@@ -607,6 +657,14 @@ var SUBCONFIG_XX_NOMBRE = {
     Card_Image: "Foto",                     // Columna cuya imagen va en el cuadrado de la tarjeta móvil ("" = solo icono; también ["A","B"]: la primera con valor). Sin declarar: primer campo Image/Image_Collection
     Card_Icon:  "description",              // Icono (Material Symbols) del cuadrado cuando el registro no tiene imagen
     Relational_Fields: [],                  // Esquema de filas dinámicas (tabla hija)
+
+    // Todo esto es opcional (sin ello hay respaldos), pero un módulo nuevo lo declara:
+    Menu: { grupo: "campo", titulo: "Nombre corto", sub: "Para qué sirve",
+            icono: "fact_check", acento: "blue", orden: 10 },
+    Busqueda: "Buscar por área, tipo...",
+    Flujo: { estado: "Estado", abiertos: ["Pendiente", "En proceso"], plazo: "Plazo" },
+    Responsables: ["Responsable_DNI"],
+
     AdminRole:      { canCreate: true,  canRead: true,  canUpdate: true,  canDelete: true },
     SupervisorRole: { canCreate: false, canRead: true,  canUpdate: false, canDelete: false },
     WorkerRole:     { canCreate: false, canRead: false, canUpdate: false, canDelete: false }
@@ -623,6 +681,19 @@ var SUBCONFIG_XX_NOMBRE = {
   }
 };
 ```
+
+**Claves de módulo (una sola fuente; el núcleo no tiene listas de módulos):**
+
+| Clave | Quién la lee | Sin ella |
+|---|---|---|
+| `Menu` | Panel (grupo, orden, subtítulo, acento, icono), menú lateral (los 4 primeros por `orden` a la vista) y Resumen de trabajo (`titulo`). Grupos: `campo`, `riesgos`, `gestion`, `otros`; acentos: los `--acc-*` de `renderMenu` | «Más módulos», aspecto genérico, al final |
+| `Busqueda` | Texto del buscador del Resumen | «Buscar en <Titulo>…» |
+| `Flujo` | Pendientes y vencidos del menú lateral: `estado`, `abiertos` (los que siguen vivos) y `plazo` (fecha) o `vencido` (condición completa, p. ej. PETAR: fecha u hora de fin pasada) | Se adivina por el nombre de los estados, y falla («Aprobado» en PETAR está vivo) |
+| `Responsables` | Campos con el DNI de quien también ve el registro. **La misma lista** para Code.gs (`ESQUEMA.responsables`), el RLS de Postgres y `PERMISOS.filtrarDatos` | Se deduce por el nombre del campo (`CAMPOS_RESP`); un nombre nuevo no da alcance a nadie |
+
+`npm run modulo:check` comprueba que todo lo que estas claves nombran exista
+(estados de `Flujo` en `acceptedValues`, `Responsables` en `Variables`, grupo y
+acento válidos, iconos en la fuente empaquetada).
 
 **Tipos de campo disponibles:**
 | Tipo | Descripción |
@@ -648,6 +719,21 @@ var SUBCONFIG_XX_NOMBRE = {
     slice: { column: "Rol", value: "Supervisor" }  // filtrar por columna=valor
 }
 ```
+
+**Cómo escala un REF** (`PWA_SKILLS.loadRelationalOptions`): pide **una página**
+de hasta 500 filas del origen (`DataService.query`), no la tabla entera. Si el
+origen cabe, la lista está completa; si no, el buscador del desplegable
+(SKILL 28) pregunta al servidor al escribir dos letras (`select._sbRemoto`) y
+las coincidencias entran como `<option>` del select real. La copia (solo valor
+y etiqueta) vive en `MOTOR_CACHE.guardarRef` (memoria + IndexedDB) **y nunca en
+localStorage**: antes compartía la clave `refdata_<módulo>` con la copia del
+Resumen y, al llenarse la cuota, el desplegable decía «Sin datos». Caduca a los
+10 min; una copia vencida se sirve al instante y se renueva por detrás.
+
+Al editar, un REF cuyo valor guardado no viene en la lista (la persona ya no es
+visible para ese rol, o el origen pasa de una página) **conserva su valor**
+como opción, con el nombre de su campo gemelo (`Expositor_DNI` → `Expositor`).
+Antes el campo quedaba vacío y guardar lo borraba.
 
 ---
 
@@ -982,7 +1068,8 @@ El SuperAdmin **no figura** en las matrices: `PERMISOS.matriz()` le concede todo
 **Reglas al crear módulos:**
 - Todo `Resumen` filtra con `PERMISOS.filtrarDatos()` **antes** de pintar.
 - Los botones que dependen de permiso llevan `data-permiso="crear|editar|eliminar"`; `aplicarVista()` los retira solos — también los de filas pintadas después (observa el contenedor). `changeInternalView(..., 'Edicion')` además rechaza abrir el formulario sin permiso.
-- Todo acceso a un módulo (menú lateral, tarjeta del panel, barra inferior) lleva `data-modulo="XX_Nombre"`: `aplicarMenu()` lo oculta si el rol no lo ve. Un módulo registrado sin tarjeta ni enlace propio recibe uno genérico automáticamente (`agregarTarjetasModulosNuevos` / `agregarEnlacesDrawerModulosNuevos`).
+- Todo acceso a un módulo (menú lateral, tarjeta del panel, barra inferior) lleva `data-modulo="XX_Nombre"`: `aplicarMenu()` lo oculta si el rol no lo ve. Las tarjetas del panel (`tarjetasDeGrupo`) y los enlaces del menú lateral (`pintarEnlacesDrawer`) de los módulos de trabajo se generan desde `Config_Modular.Menu`: no se escriben a mano.
+- El alcance `responsable` se declara en `Config_Modular.Responsables` (campos con el DNI de quien también ve el registro). Es la misma lista para Code.gs, el RLS y el navegador: tras cambiarla, regenerar (`gen_appscript.js`, `gen_supabase.js`).
 - **El filtro del navegador es comodidad, no seguridad.** La restricción real la aplica RLS en Postgres.
 
 **Visibilidad por rol (la configura el Admin):** Configuración → Editar → pestaña *Módulos* muestra una matriz módulo × rol generada desde los subconfigs. Se guarda en `empresas.config.Modulos_Visibles` (`{ "07_IPERC": { "trabajador": false } }`; ausente = visible). `00_Admin`, `01_Usuarios` y `04_Configuraciones` no se pueden ocultar. El SuperAdmin ve siempre todo.
@@ -1104,9 +1191,10 @@ Ruta: `<empresa_id>/<modulo>/<uuid>/<campo>_<n>.<ext>` — la empresa va primero
     que todo indicador, total o distintivo que deba reflejar el conjunto se pide
     con `DataService.count`/`aggregate` (o un KPI declarativo con `cond`), nunca
     con `ctx.filas.filter(...).length`. Vale también fuera de los módulos: el
-    «Resumen de trabajo» del menú lateral cuenta sus pendientes y vencidos con
-    `AGG_BATCH` por módulo (`drawerCondicionesModulo` deduce la condición del
-    subconfig) y al pulsarlo manda esa misma condición a `MOTOR_RENDER.recargar`,
+    «Resumen de trabajo» del menú lateral cuenta sus pendientes y vencidos de
+    todos los módulos con una sola petición (`aggregateMulti` → `AGG_MULTI`;
+    `drawerCondicionesModulo` toma la condición de `Config_Modular.Flujo`) y al
+    pulsarlo manda esa misma condición a `MOTOR_RENDER.recargar`,
     en vez de descargar las tablas y ocultar filas. Lo mismo para filtrar: va por
     `MOTOR_RENDER.recargar()`, no ocultando `<tr>`. Contar en pantalla esconde
     lo antiguo —justo lo que hay que vigilar— y no da ningún error.
@@ -1139,19 +1227,46 @@ Ruta: `<empresa_id>/<modulo>/<uuid>/<campo>_<n>.<ext>` — la empresa va primero
 
 ## Registro de módulos en Index.html
 
-Al agregar un módulo nuevo basta **una línea** en `00_Config/Index.html`, dentro
-de `#module-registry`:
+Un módulo nuevo se crea con **un comando**:
 
-```html
-<?!= include('XX_NuevoModulo/subconfig_XX_NuevoModulo.js'); ?>
+```bash
+npm run modulo:nuevo -- 12_Auditorias "Auditorías"
 ```
 
+`tools/nuevo_modulo.js` crea `12_Auditorias/subconfig_12_Auditorias.js.html`
+desde una plantilla con todas las claves ya rellenas (Menu, Busqueda, Flujo,
+Responsables, roles, Variables con un REF y una galería, Vistas), añade su
+línea en `#module-registry` de `00_Config/Index.html`:
+
+```html
+<?!= include('12_Auditorias/subconfig_12_Auditorias.js'); ?>
+```
+
+regenera Code.gs y el SQL, rehace la fuente de iconos si hace falta, pasa
+`modulo:check` y genera `PROD_INDEX.html`. Rechaza un prefijo numérico ya usado
+(04 está repetido por herencia: 04_Actos_Condiciones y 04_Configuraciones).
+Después queda: ajustar el subconfig, `npm run modulo:check`, y pegar Code.gs y
+PROD_INDEX.html en Apps Script (la pestaña se crea sola en la primera petición).
+Si la empresa tiene plan, activar el módulo en 00_Admin.
+
 No hay que tocar el menú lateral, el panel ni el router: `PERMISOS.modulos()`
-descubre el módulo en el subconfig y `agregarTarjetasModulosNuevos()` /
-`agregarEnlacesDrawerModulosNuevos()` le dan tarjeta y enlace con su `Titulo` y
-su `Card_Icon`. Solo se escribe un acceso a mano para colocarlo en un sitio
-concreto, y entonces lleva `data-modulo="XX_NuevoModulo"` para que
-`PERMISOS.aplicarMenu()` pueda ocultarlo.
+descubre el módulo en el subconfig y `tarjetasDeGrupo()` / `pintarEnlacesDrawer()`
+le dan tarjeta y enlace según su `Config_Modular.Menu`. Las pruebas cuentan los
+módulos del disco, así que añadir uno no rompe ninguna.
+
+**`npm run modulo:check`** (`tools/check_modulos.js`, primer paso de `npm test`)
+revisa cada subconfig sin navegador: nombre y variable `SUBCONFIG_*`
+coherentes, línea include presente, `_ID`/`_Path` de cada archivo, que
+`Vistas` solo nombre campos que existen, que ningún obligatorio quede fuera de
+las secciones de Edición, `Flujo`/`Responsables`/`Menu` válidos, iconos en la
+fuente empaquetada, y que Code.gs y el SQL estén regenerados.
+
+Los generadores (`gen_appscript.js`, `gen_supabase.js`) leen los subconfigs
+**ejecutándolos** con `node:vm` (`tools/subconfigs.js`), igual que el
+navegador; antes usaban expresiones regulares que dependían de la sangría y
+perdían campos en silencio. Un subconfig solo declara datos: si ejecuta código
+del navegador al cargarse (fuera de sus ganchos), el generador falla con el
+motivo en vez de saltarse el módulo.
 
 ---
 
@@ -1199,6 +1314,7 @@ PWA_SKILLS.toast('Guardado', 'success')  // Notificación
 | `08_PETAR/` | `SUBCONFIG_08_PETAR` | `08_PETAR_DB` | Sí (`VERIFICACIONES`) |
 | `09_EPP/` | `SUBCONFIG_09_EPP` | `09_EPP_DB` | Sí (`ITEMS`) |
 | `10_Charlas/` | `SUBCONFIG_10_CHARLAS` | `10_Charlas_DB` | Sí (`ASISTENTES`) |
+| `11_Webs/` | `SUBCONFIG_11_WEBS` | `11_Webs_DB` | No (Detalle propio: `Mod_11_Webs_Detalle.html`) |
 
 Los módulos 02 a 10 son solo su subconfig: las vistas las genera `MOTOR_RENDER`.
 Ocho de ellos añaden `MOTOR_HOOKS` para sus indicadores y cálculos propios.

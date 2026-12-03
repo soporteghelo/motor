@@ -90,6 +90,13 @@ function crearEntorno(opts) {
       this.texto = nuevo; this.maxR -= n; return this;
     }
     deleteRow(r) { return this.deleteRows(r, 1); }
+    deleteColumns(ini, n) {
+      if (this.maxC - n < 1) throw new Error("You can't delete all the columns on the sheet.");
+      this.datos.forEach(f => { if (f) f.splice(ini - 1, n); });
+      const nuevo = {};
+      Object.keys(this.texto).forEach(k => { const [r, c] = k.split(',').map(Number); if (c < ini) nuevo[k] = 1; else if (c >= ini + n) nuevo[r + ',' + (c - n)] = 1; });
+      this.texto = nuevo; this.maxC -= n; return this;
+    }
     setFrozenRows(n) { this.frozen = n; return this; } getFrozenRows() { return this.frozen; }
     getRange(r, c, nr, nc) {
       nr = nr || 1; nc = nc || 1;

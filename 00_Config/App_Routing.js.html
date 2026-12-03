@@ -42,11 +42,15 @@ async function initApp() {
   if (window.__MOTOR_DEMO__ && typeof seedDemoUsers === 'function') await seedDemoUsers();
   else localStorage.removeItem('pwa_demo_users');
 
-  // 4. Kill-switch: verificar expiración de sesión (8 horas)
+  // 4. Kill-switch: sesión caducada (8 h por defecto) → contraseña otra vez.
+  //    Se BLOQUEA, no se borra: así puede volver a entrar aunque no haya señal
+  //    (ver AppState.bloquearSesion). Su DNI ya queda escrito.
   const sessionExpiry = localStorage.getItem('pwa_session_expiry');
-  if (sessionExpiry && Date.now() > parseInt(sessionExpiry)) {
-    AppState.clearSession();
+  if (AppState.sesionBloqueada() || (sessionExpiry && Date.now() > parseInt(sessionExpiry))) {
+    AppState.bloquearSesion();
     showView('Login');
+    const campoDni = document.getElementById('login-dni');
+    if (campoDni && AppState.User.DNI && !campoDni.value) campoDni.value = AppState.User.DNI;
     return;
   }
 
@@ -76,6 +80,13 @@ async function initApp() {
  */
 function showView(viewID, options) {
   options = options || {};
+  // Sesión caducada: el token sigue en el equipo (para reentrar sin red),
+  // así que ninguna vía —menú lateral, atrás, un enlace— abre otra cosa que
+  // el Login hasta que se escriba la contraseña.
+  if (viewID !== 'Login' && typeof AppState !== 'undefined' &&
+      typeof AppState.sesionBloqueada === 'function' && AppState.sesionBloqueada()) {
+    viewID = 'Login';
+  }
   // Salir de una vista nunca debe dejar la cámara encendida
   if (typeof FACE_CAPTURE !== 'undefined') FACE_CAPTURE.detenerTodas();
   // Ni el visor del PDF tapando la vista nueva
@@ -142,7 +153,6 @@ function showView(viewID, options) {
   else if (viewID === 'Menu') {
     appTitle.innerText = "Menú Principal";
     container.innerHTML = renderMenu();
-    agregarTarjetasModulosNuevos(container);
     if (typeof PERMISOS !== 'undefined') PERMISOS.aplicarMenu();
     actualizarGruposMenu();
     // Los <script> insertados vía innerHTML no se ejecutan: la carga de datos
@@ -270,23 +280,11 @@ function changeInternalView(moduleID, viewType, recordID = null) {
 
     // Skill #17: Gestión de Filtros
     if (vtRef === 'resumen') {
-        // FIX-13: Barra de búsqueda reutilizable
-        const _searchPlaceholders = {
-          '01_Usuarios': 'Buscar por nombre, DNI...',
-          '02_Reportes': 'Buscar reportes...',
-          '03_Inspecciones': 'Buscar en Inspecciones...',
-          '04_Actos_Condiciones': 'Buscar por reportante, área, tipo...',
-          '05_Incidentes': 'Buscar por afectado, área, tipo...',
-          '06_Capacitaciones': 'Buscar por nombre, tema, instructor...',
-          '07_IPERC': 'Buscar por proceso, área, tarea...',
-          '08_PETAR': 'Buscar por tipo de trabajo, área, empresa...',
-          '09_EPP': 'Buscar por trabajador, área, equipo...',
-          '10_Charlas': 'Buscar por tema, área, expositor...'
-        };
-        // Un módulo nuevo no necesita entrar en la lista: su título basta.
-        const _phDefecto = (typeof MOTOR_RENDER !== 'undefined' && MOTOR_RENDER.subconfig(moduleID))
-          ? 'Buscar en ' + MOTOR_RENDER.titulo(moduleID) + '…' : 'Buscar...';
-        PWA_SKILLS.renderSearchBar('ui-search-bar-slot', _searchPlaceholders[moduleID] || _phDefecto);
+        // Texto del buscador: Config_Modular.Busqueda; sin él, el título basta.
+        const _conSub = typeof MOTOR_RENDER !== 'undefined' && MOTOR_RENDER.subconfig(moduleID);
+        const _placeholder = (_conSub && MOTOR_RENDER.cfg(moduleID).Busqueda) ||
+          (_conSub ? 'Buscar en ' + MOTOR_RENDER.titulo(moduleID) + '…' : 'Buscar...');
+        PWA_SKILLS.renderSearchBar('ui-search-bar-slot', _placeholder);
         // Skill #19: Renderizado dinámico de filtros basado en Subconfig
         PWA_SKILLS.renderDynamicFilters(moduleID);
         // Módulos con carga dinámica en vista resumen
@@ -310,9 +308,19 @@ function changeInternalView(moduleID, viewType, recordID = null) {
         // Se repite tras la carga dinámica del formulario; la función es idempotente.
         setTimeout(() => PWA_SKILLS.marcarObligatorios(activeEl), 80);
         setTimeout(() => PWA_SKILLS.marcarObligatorios(activeEl), 700);
-        // Módulos con carga dinámica en vista edición
+        // Módulos con carga dinámica en vista edición. En el acto, no con
+        // setTimeout: el cargador LIMPIA el formulario, y lo que la persona
+        // tocara en ese intervalo (una fila de detalle, lo primero que escribe)
+        // se perdía. Con el teléfono ocupado esos 50 ms se alargaban y la
+        // prueba de carga (tools/carga) lo veía en 1 a 4 de cada 30 guardados.
+        // La parte lenta del cargador (listas REF) ya es asíncrona y no bloquea.
         const edicionFn = `loadEdicion_${moduleID}`;
-        if (typeof window[edicionFn] === 'function') setTimeout(() => window[edicionFn](recordID), 50);
+        if (typeof window[edicionFn] === 'function') {
+          try {
+            const p = window[edicionFn](recordID);
+            if (p && typeof p.catch === 'function') p.catch(e => console.error('loadEdicion ' + moduleID + ':', e));
+          } catch (e) { console.error('loadEdicion ' + moduleID + ':', e); }
+        }
     }
     
     // Si entramos a DETALLE, disparamos el motor de renderizado de la Regla 12
@@ -367,7 +375,7 @@ function renderLogin() {
                 <label class="block text-[10px] font-black text-secondary uppercase mb-2 ml-1">Identificación (DNI)</label>
                 <div class="relative">
                    <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-outline text-xl">person</span>
-                   <input type="text" id="login-dni" maxlength="8" inputmode="numeric" autocomplete="username" placeholder="Ej: 772210..." class="w-full h-14 pl-12 pr-4 rounded-2xl border border-outline-variant bg-surface-container-lowest text-sm font-bold focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all">
+                   <input type="text" id="login-dni" maxlength="8" inputmode="numeric" autocomplete="username" enterkeyhint="next" onkeydown="if(event.key==='Enter'&&!event.repeat){event.preventDefault();document.getElementById('login-pass').focus();}" placeholder="Ej: 772210..." class="w-full h-14 pl-12 pr-4 rounded-2xl border border-outline-variant bg-surface-container-lowest text-sm font-bold focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all">
                 </div>
              </div>
 
@@ -375,7 +383,7 @@ function renderLogin() {
                 <label class="block text-[10px] font-black text-secondary uppercase mb-2 ml-1">Contraseña de Seguridad</label>
                 <div class="relative">
                    <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-outline text-xl">vpn_key</span>
-                   <input type="password" id="login-pass" placeholder="••••••••" class="w-full h-14 pl-12 pr-12 rounded-2xl border border-outline-variant bg-surface-container-lowest text-sm font-bold focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all">
+                   <input type="password" id="login-pass" autocomplete="current-password" enterkeyhint="go" onkeydown="if(event.key==='Enter'&&!event.repeat){event.preventDefault();handleLogin();}" placeholder="••••••••" class="w-full h-14 pl-12 pr-12 rounded-2xl border border-outline-variant bg-surface-container-lowest text-sm font-bold focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all">
                    <button type="button" onclick="toggleLoginPassword()" class="absolute right-4 top-1/2 -translate-y-1/2 text-outline hover:text-primary transition-colors" tabindex="-1">
                       <span class="material-symbols-outlined text-xl" id="login-pass-eye">visibility</span>
                    </button>
@@ -457,101 +465,81 @@ function toggleLoginPassword() {
  * Antes: el saludo ocupaba 826×160px arriba y las mismas cifras se repetían
  * en tres bloques distintos. Aquí cada dato aparece UNA vez.
  */
-/**
- * Módulos de trabajo para el resumen de pendientes: los fijos con su
- * etiqueta corta + cualquier módulo nuevo descubierto en los subconfigs.
- */
+/** Módulos de trabajo para el resumen de pendientes, con su etiqueta corta. */
 function modulosDeTrabajo() {
-  const lista = DRAWER_WORK_MODULES_FIJOS.slice();
-  if (typeof PERMISOS !== 'undefined') {
-    PERMISOS.modulos().forEach(m => {
-      if (!lista.some(x => x.id === m.id)) lista.push({ id: m.id, label: m.titulo });
-    });
-  }
-  return lista;
+  if (typeof PERMISOS === 'undefined') return [];
+  return PERMISOS.modulos().map(m => ({ id: m.id, label: m.menu.titulo }));
 }
 
 /**
- * Motor: un módulo registrado (subconfig + vistas) que todavía no tiene
- * tarjeta propia en el panel recibe una genérica con su Titulo y Card_Icon,
- * dentro del grupo «Más módulos». Así un módulo nuevo es alcanzable sin tocar
- * renderMenu().
+ * Grupos del panel, por la tarea que resuelven. Aquí solo va la ESTRUCTURA:
+ * cada módulo de trabajo elige su grupo, su orden, su subtítulo y su acento
+ * en `Config_Modular.Menu` de su subconfig. Un módulo sin `Menu.grupo` (o
+ * con un grupo que no existe) cae en «Más módulos».
+ *
+ * `fijos` son los transversales: no tienen Menu propio porque no son
+ * módulos de trabajo y van siempre al final de su grupo.
+ * `acento` elige un par de tokens --acc-<acento>-fg / -bg (definidos en
+ * renderMenu para claro y oscuro).
  */
-function agregarTarjetasModulosNuevos(container) {
-  if (typeof PERMISOS === 'undefined') return;
-  const grid = container.querySelector('#dash-grp-otros-grid');
-  if (!grid) return;
-  const conTarjeta = new Set(Array.from(container.querySelectorAll('.mnu-card[data-modulo]')).map(b => b.getAttribute('data-modulo')));
-  // Antes se comprobaba que ya existiera "#module-<id>-resumen" en el DOM
-  // para descartar módulos "sin vistas registradas". Esa vista la construye
-  // MOTOR_RENDER de forma perezosa, solo cuando el módulo se ABRE por primera
-  // vez — nunca antes, estando todavía en el Menú — así que la comprobación
-  // nunca era cierta y ningún módulo sin tarjeta manual en MENU_GRUPOS llegaba
-  // a mostrarse aquí. PERMISOS.modulos() ya solo lista módulos con subconfig
-  // válido (Config_Modular + NombreInterno), que es la garantía que hace falta.
-  PERMISOS.modulos().forEach(m => {
-    if (conTarjeta.has(m.id)) return;
-    grid.insertAdjacentHTML('beforeend', tarjetaModuloMenu({
-      id: m.id, titulo: m.titulo, icono: m.icono || 'apps', acento: 'slate',
-      sub: m.id.replace(/^(\d+)_.*/, 'Módulo $1')
-    }));
-  });
-  // El grupo «Más módulos» nace oculto (MENU_GRUPOS.otros.modulos está vacío
-  // a propósito: lo llenan solo los módulos sin tarjeta propia). Si se agregó
-  // alguno, hay que mostrarlo y poner al día su contador.
-  const seccion = container.querySelector('#dash-grp-otros');
-  if (seccion && grid.children.length) {
-    seccion.hidden = false;
-    const contador = seccion.querySelector('.mnu-group-n');
-    if (contador) contador.textContent = String(grid.children.length);
-  }
+const MENU_GRUPOS = [
+  { id: 'campo',   titulo: 'Operación en campo',        icono: 'engineering' },
+  { id: 'riesgos', titulo: 'Gestión de riesgos',        icono: 'health_and_safety' },
+  { id: 'gestion', titulo: 'Análisis y administración', icono: 'monitoring', fijos: [
+    { id: '01_Usuarios',        titulo: 'Usuarios',      sub: 'Personal y accesos',    icono: 'manage_accounts',      acento: 'slate' },
+    { id: '04_Configuraciones', titulo: 'Configuración', sub: 'Ajustes de la empresa', icono: 'settings',             acento: 'slate' },
+    { id: '00_Admin',           titulo: 'SuperAdmin',    sub: 'Empresas y auditoría',  icono: 'admin_panel_settings', acento: 'navy'  }
+  ]},
+  { id: 'otros',   titulo: 'Más módulos',               icono: 'apps' }
+];
+
+/** Tarjetas de un grupo: sus módulos de trabajo (en orden) y luego sus fijos. */
+function tarjetasDeGrupo(grupo) {
+  const ids = MENU_GRUPOS.map(g => g.id);
+  const trabajo = (typeof PERMISOS === 'undefined') ? [] : PERMISOS.modulos()
+    .filter(m => (ids.indexOf(m.menu.grupo) !== -1 ? m.menu.grupo : 'otros') === grupo.id)
+    .map(m => ({ id: m.id, titulo: m.menu.titulo, sub: m.menu.sub, icono: m.menu.icono, acento: m.menu.acento }));
+  return trabajo.concat(grupo.fijos || []);
 }
 
-/** Igual que las tarjetas: enlace genérico en el menú lateral para un módulo nuevo. */
-function agregarEnlacesDrawerModulosNuevos() {
+/**
+ * Cuántos módulos de trabajo van a la vista del menú lateral; el resto,
+ * detrás de «Ver más módulos». Los primeros son los de uso diario porque
+ * siguen el mismo `Menu.orden` que el panel.
+ */
+const DRAWER_VISIBLES = 4;
+
+/**
+ * Enlaces del menú lateral a los módulos de trabajo, generados desde los
+ * subconfigs. Se rehacen en cada apertura: así el corte «4 a la vista»
+ * cuenta solo los módulos que este rol puede ver, y un módulo que el Admin
+ * oculta no deja un hueco arriba.
+ */
+function pintarEnlacesDrawer() {
   if (typeof PERMISOS === 'undefined') return;
+  const fijos = document.getElementById('drawer-nav-work');
   const extra = document.getElementById('drawer-nav-extra');
-  if (!extra) return;
+  const mas   = document.getElementById('drawer-nav-more');
+  if (!fijos || !extra) return;
+  fijos.innerHTML = '';
+  extra.innerHTML = '';
+  let n = 0;
   PERMISOS.modulos().forEach(m => {
-    if (document.querySelector('.drawer-nav-link[data-modulo="' + CSS.escape(m.id) + '"]')) return;
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'drawer-nav-link w-full text-left';
     b.setAttribute('data-modulo', m.id);
     b.dataset.ir = m.id;
     b.addEventListener('click', () => { toggleNavDrawer(); showView(b.dataset.ir); });
-    b.innerHTML = '<span class="material-symbols-outlined text-[18px]" aria-hidden="true">' + esc(m.icono) + '</span>' +
-                  '<span class="flex-1">' + esc(m.titulo) + '</span>';
-    extra.appendChild(b);
+    b.innerHTML = '<span class="material-symbols-outlined text-[18px]" aria-hidden="true">' + esc(m.menu.icono) + '</span>' +
+                  '<span class="flex-1">' + esc(m.menu.titulo) + '</span>';
+    const visible = PERMISOS.moduloVisible(m.id);
+    (visible && n < DRAWER_VISIBLES ? fijos : extra).appendChild(b);
+    if (visible) n++;
   });
+  if (mas) mas.hidden = n <= DRAWER_VISIBLES;
+  updateDrawerActiveLink((typeof AppState !== 'undefined' && AppState.activeModule) || 'Menu');
 }
-
-/**
- * Accesos del panel, agrupados por la tarea que resuelven. El orden dentro de
- * cada grupo es el de uso diario en campo. `acento` elige un par de tokens
- * --acc-<acento>-fg / -bg (definidos abajo para claro y oscuro).
- */
-const MENU_GRUPOS = [
-  { id: 'campo', titulo: 'Operación en campo', icono: 'engineering', modulos: [
-    { id: '03_Inspecciones',      titulo: 'Inspecciones',        sub: 'Gestión en campo',       icono: 'fact_check',           acento: 'blue'   },
-    { id: '04_Actos_Condiciones', titulo: 'Actos y condiciones', sub: 'Sub-estándar',           icono: 'report_problem',       acento: 'amber'  },
-    { id: '05_Incidentes',        titulo: 'Incidentes',          sub: 'Registro y seguimiento', icono: 'personal_injury',      acento: 'red'    },
-    { id: '10_Charlas',           titulo: 'Charlas 5 minutos',   sub: 'Comunicación diaria',    icono: 'campaign',             acento: 'pink'   },
-    { id: '09_EPP',               titulo: 'Entrega de EPP',      sub: 'Equipos de protección',  icono: 'shield',               acento: 'cyan'   }
-  ]},
-  { id: 'riesgos', titulo: 'Gestión de riesgos', icono: 'health_and_safety', modulos: [
-    { id: '07_IPERC',             titulo: 'Matriz IPERC',        sub: 'Riesgos y controles',    icono: 'grid_view',            acento: 'violet' },
-    { id: '08_PETAR',             titulo: 'Permisos PETAR',      sub: 'Trabajo de alto riesgo', icono: 'assignment_turned_in', acento: 'orange' },
-    { id: '06_Capacitaciones',    titulo: 'Capacitaciones',      sub: 'Formación y asistencia', icono: 'school',               acento: 'green'  }
-  ]},
-  { id: 'gestion', titulo: 'Análisis y administración', icono: 'monitoring', modulos: [
-    { id: '02_Reportes',          titulo: 'Reportes',            sub: 'Análisis e indicadores', icono: 'insert_chart',         acento: 'indigo' },
-    { id: '01_Usuarios',          titulo: 'Usuarios',            sub: 'Personal y accesos',     icono: 'manage_accounts',      acento: 'slate'  },
-    { id: '04_Configuraciones',   titulo: 'Configuración',       sub: 'Ajustes de la empresa',  icono: 'settings',             acento: 'slate'  },
-    { id: '00_Admin',             titulo: 'SuperAdmin',          sub: 'Empresas y auditoría',   icono: 'admin_panel_settings', acento: 'navy'   }
-  ]},
-  { id: 'otros', titulo: 'Más módulos', icono: 'apps', modulos: [] }
-];
 
 /** Tarjeta de acceso a un módulo. Todo dato va escapado; el id viaja por data-*. */
 function tarjetaModuloMenu(m) {
@@ -601,17 +589,20 @@ function renderMenu() {
   const iniciales = String(userName).trim().split(/\s+/).filter(Boolean).slice(0, 2)
                       .map(p => p.charAt(0).toUpperCase()).join('') || 'U';
 
-  const grupos = MENU_GRUPOS.map(g => `
-  <section class="mnu-group" id="dash-grp-${esc(g.id)}" aria-labelledby="dash-grp-${esc(g.id)}-t"${g.modulos.length ? '' : ' hidden'}>
+  const grupos = MENU_GRUPOS.map(g => {
+    const tarjetas = tarjetasDeGrupo(g);
+    return `
+  <section class="mnu-group" id="dash-grp-${esc(g.id)}" aria-labelledby="dash-grp-${esc(g.id)}-t"${tarjetas.length ? '' : ' hidden'}>
     <div class="mnu-group-head">
       <span class="material-symbols-outlined" aria-hidden="true">${esc(g.icono)}</span>
       <h3 id="dash-grp-${esc(g.id)}-t">${esc(g.titulo)}</h3>
-      <span class="mnu-group-n" title="Módulos disponibles en este grupo">${g.modulos.length}</span>
+      <span class="mnu-group-n" title="Módulos disponibles en este grupo">${tarjetas.length}</span>
       <span class="mnu-group-line" aria-hidden="true"></span>
     </div>
-    <div class="mnu-grid" id="dash-grp-${esc(g.id)}-grid">${g.modulos.map(tarjetaModuloMenu).join('')}
+    <div class="mnu-grid" id="dash-grp-${esc(g.id)}-grid">${tarjetas.map(tarjetaModuloMenu).join('')}
     </div>
-  </section>`).join('');
+  </section>`;
+  }).join('');
 
   return `
 <style>
@@ -957,6 +948,7 @@ async function handleLogin() {
     if (typeof applyAppSettings === 'function') applyAppSettings();
     const timeoutMin = parseInt((typeof getAppSettings === 'function' ? getAppSettings().Session_Timeout : null) || '480');
     localStorage.setItem('pwa_session_expiry', String(Date.now() + timeoutMin * 60 * 1000));
+    localStorage.removeItem('pwa_sesion_bloqueada');   // contraseña verificada: se desbloquea
     showView('Menu');
     // Registros que quedaron en cola cuando expiró la sesión anterior
     if (typeof programarSync === 'function') programarSync({ origen: 'login' });
@@ -1072,17 +1064,6 @@ function openActiveUserProfile() {
   setTimeout(() => changeInternalView('01_Usuarios', 'Detalle', dni), 60);
 }
 
-const DRAWER_WORK_MODULES_FIJOS = [
-  { id: '03_Inspecciones',      label: 'Inspecciones' },
-  { id: '02_Reportes',          label: 'Reportes' },
-  { id: '04_Actos_Condiciones', label: 'Actos y condiciones' },
-  { id: '05_Incidentes',        label: 'Incidentes' },
-  { id: '06_Capacitaciones',    label: 'Capacitaciones' },
-  { id: '07_IPERC',             label: 'Matriz IPERC' },
-  { id: '08_PETAR',             label: 'Permisos PETAR' },
-  { id: '09_EPP',               label: 'Entrega de EPP' },
-  { id: '10_Charlas',           label: 'Charlas 5 minutos' }
-];
 let drawerWorkSummaryCache = { key: '', at: 0, data: null };
 let drawerWorkActiveFilter = null;
 
@@ -1095,22 +1076,44 @@ function drawerSummaryDate(value) {
 }
 
 /**
- * Condiciones "pendiente" y "vencido" de un modulo, deducidas de su
- * subconfig. Son las que se mandan a la base de datos: el resumen del menu
- * ya NO se calcula descargando las tablas enteras (con miles de registros
- * eso eran diez lecturas completas por apertura y, en Supabase, un tope
- * silencioso de 1 000 filas que daba cifras falsas).
+ * Condiciones "pendiente" y "vencido" de un modulo. Son las que se mandan a
+ * la base de datos: el resumen del menu NO se calcula descargando las tablas
+ * enteras (con miles de registros eso eran diez lecturas completas por
+ * apertura y, en Supabase, un tope silencioso de 1 000 filas).
  *
- *   - estado  -> el primer campo Enum llamado Estado / Status / Situacion
- *   - abierto -> sus acceptedValues menos los que significan "ya termino"
- *   - vencido -> pendiente + la primera fecha de plazo/vencimiento < hoy
+ * Fuente: `Config_Modular.Flujo` del subconfig, que dice que estados siguen
+ * abiertos y que fecha marca el plazo:
+ *   Flujo: { estado: "Estado", abiertos: ["Solicitado", ...], plazo: "Fecha" }
+ *   `vencido: { ...cond }` sustituye a `plazo` cuando vencer no es solo una
+ *   fecha pasada (PETAR: fecha + hora de fin).
  *
- * Devuelve null si el modulo no declara un estado: sin estado no hay
- * pendientes que contar (igual que antes).
+ * Sin Flujo se deduce como antes (respaldo para un modulo que aun no lo
+ * declara): el primer Enum Estado/Status/Situacion, sus valores menos los que
+ * suenan a "ya termino", y la primera fecha de plazo/vencimiento. Adivinar
+ * por el nombre falla: "Aprobado" en PETAR es un permiso vivo y la regex lo
+ * daba por cerrado. Por eso todo modulo con estados debe declarar su Flujo.
+ *
+ * Devuelve null si el modulo no tiene estado: no hay pendientes que contar.
  */
 const DRAWER_CERRADO_RX = /(cerrad|complet|finaliz|atendid|archivad|anulad|cancelad|entregad|aprobad|ejecutad|vigente)/i;
 
 function drawerCondicionesModulo(moduleId) {
+  const flujo = (typeof PERMISOS !== 'undefined')
+    ? (PERMISOS.modulos().find(m => m.id === moduleId) || {}).flujo : null;
+  if (flujo) {
+    if (!flujo.abiertos.length) return null;
+    const pend = {};
+    pend[flujo.estado] = { in: flujo.abiertos.slice() };
+    let venc = null;
+    if (flujo.vencido && typeof flujo.vencido === 'object') {
+      venc = Object.assign({}, flujo.vencido, pend);
+    } else if (flujo.plazo) {
+      venc = Object.assign({}, pend);
+      venc[flujo.plazo] = { lt: '@hoy' };
+    }
+    return { pend: pend, venc: venc, campoEstado: flujo.estado, campoPlazo: flujo.plazo || '' };
+  }
+
   if (typeof MOTOR_RENDER === 'undefined' || !MOTOR_RENDER.variables) return null;
   let vars;
   try { vars = MOTOR_RENDER.variables(moduleId) || {}; } catch (e) { return null; }
@@ -1136,19 +1139,6 @@ function drawerCondicionesModulo(moduleId) {
   return { pend: pend, venc: venc, campoEstado: campoEstado, campoPlazo: campoPlazo || '' };
 }
 
-function drawerSummaryIsPending(record) {
-  const stateKeys = Object.keys(record).filter(key => /(^|_)(estado|status|situacion)(_|$)/i.test(key));
-  if (!stateKeys.length) return false;
-  const state = stateKeys.map(key => String(record[key] || '')).join(' ').toLowerCase();
-  return state !== '' && !/(cerrad|complet|finaliz|atendid|archivad|anulad|cancelad|entregad)/.test(state);
-}
-
-function drawerSummaryIsOverdue(record, today) {
-  const dueKeys = Object.keys(record).filter(key => /(plazo|fecha.*(limite|venc|compromiso|programad)|vencimiento)/i.test(key));
-  const dates = dueKeys.map(key => drawerSummaryDate(record[key])).filter(Boolean);
-  return dates.some(date => date < today);
-}
-
 function renderDrawerWorkSummary(items, isAdmin) {
   const body = document.getElementById('drawer-work-summary-body');
   const scope = document.getElementById('drawer-work-summary-scope');
@@ -1170,15 +1160,19 @@ function renderDrawerWorkSummary(items, isAdmin) {
   body.innerHTML = active.map(item => {
     const pendingWidth = Math.max(8, Math.round(item.pending / maxPending * 100));
     const overdueWidth = item.overdue ? Math.max(8, Math.round(item.overdue / item.pending * pendingWidth)) : 0;
+    // El id viaja por data-*, nunca dentro del onclick (regla 23)
+    const mod = ' data-mod="' + esc(item.id) + '"';
+    const verPend = ' onclick="openDrawerWorkModule(this.dataset.mod, \'pendientes\')"';
     return '<div class="drawer-work-row">' +
-      '<button type="button" class="drawer-work-name" title="Ver pendientes" onclick="openDrawerWorkModule(\'' + item.id + '\', \'pendientes\')">' + item.label + '</button>' +
-      '<button type="button" class="drawer-work-bar" title="Ver pendientes" aria-label="' + item.pending + ' pendientes, ' + item.overdue + ' vencidos" onclick="openDrawerWorkModule(\'' + item.id + '\', \'pendientes\')">' +
+      '<button type="button" class="drawer-work-name" title="Ver pendientes"' + mod + verPend + '>' + esc(item.label) + '</button>' +
+      '<button type="button" class="drawer-work-bar" title="Ver pendientes" aria-label="' + item.pending + ' pendientes, ' + item.overdue + ' vencidos"' + mod + verPend + '>' +
         '<span class="drawer-work-bar-pending" style="width:' + pendingWidth + '%"></span>' +
         (overdueWidth ? '<span class="drawer-work-bar-overdue" style="width:' + overdueWidth + '%"></span>' : '') +
       '</button>' +
       '<span class="drawer-work-actions">' +
-        '<button type="button" class="drawer-work-count" title="Ver pendientes" onclick="openDrawerWorkModule(\'' + item.id + '\', \'pendientes\')">' + item.pending + '</button>' +
-        (item.overdue ? '<button type="button" class="drawer-work-overdue" title="Ver vencidos" onclick="openDrawerWorkModule(\'' + item.id + '\', \'vencidos\')">' + item.overdue + '</button>' : '') +
+        '<button type="button" class="drawer-work-count" title="Ver pendientes"' + mod + verPend + '>' + item.pending + '</button>' +
+        (item.overdue ? '<button type="button" class="drawer-work-overdue" title="Ver vencidos"' + mod +
+          ' onclick="openDrawerWorkModule(this.dataset.mod, \'vencidos\')">' + item.overdue + '</button>' : '') +
       '</span>' +
     '</div>';
   }).join('');
@@ -1328,30 +1322,33 @@ async function loadDrawerWorkSummary(force) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const items = await Promise.all(modulosDeTrabajo().map(async module => {
-    try {
-      if (typeof PERMISOS !== 'undefined' && !PERMISOS.moduloVisible(module.id)) return null;
-      const cond = drawerCondicionesModulo(module.id);
-      if (!cond) return null;
+  // Pendientes y vencidos de TODOS los modulos en una sola peticion
+  // (aggregateMulti). El alcance por rol lo aplica el servidor (RLS /
+  // registrosVisibles_), igual que en los KPIs.
+  const modulos = modulosDeTrabajo().map(module => {
+    if (typeof PERMISOS !== 'undefined' && !PERMISOS.moduloVisible(module.id)) return null;
+    const cond = drawerCondicionesModulo(module.id);
+    if (!cond) return null;
+    const consultas = [{ metrica: 'count', cond: cond.pend }];
+    if (cond.venc) consultas.push({ metrica: 'count', cond: cond.venc });
+    return { id: module.id, label: module.label, cond: cond, consultas: consultas };
+  }).filter(Boolean);
 
-      // Dos conteos en UNA peticion. El alcance por rol lo aplica el
-      // servidor (RLS / registrosVisibles_), igual que en los KPIs.
-      const consultas = [{ metrica: 'count', cond: cond.pend }];
-      if (cond.venc) consultas.push({ metrica: 'count', cond: cond.venc });
-      const res = await DataService.aggregateBatch(module.id, consultas);
-      // El contrato de aggregateBatch devuelve los numeros en `valores`
-      const vals = (res && res.status === 'OK' && Array.isArray(res.valores) && res.valores.length) ? res.valores : null;
-      if (!vals) return { id: module.id, label: module.label, sinDato: true };
-      const num = v => { const n = Number(v); return isNaN(n) ? 0 : n; };
-      return { id: module.id, label: module.label,
-               pending: num(vals[0]), overdue: cond.venc ? num(vals[1]) : 0, cond: cond };
-    } catch (error) {
-      console.warn('No se pudo resumir ' + module.id, error);
-      return { id: module.id, label: module.label, sinDato: true };
-    }
-  }));
+  const pedido = {};
+  modulos.forEach(m => { pedido[m.id] = m.consultas; });
+  let res = null;
+  try { res = await DataService.aggregateMulti(pedido); }
+  catch (error) { console.warn('No se pudo resumir el trabajo pendiente', error); }
+  const porModulo = (res && res.status === 'OK' && res.porModulo) || {};
+  const num = v => { const n = Number(v); return isNaN(n) ? 0 : n; };
+  const items = modulos.map(m => {
+    const r = porModulo[m.id];
+    const vals = (r && r.status === 'OK' && Array.isArray(r.valores) && r.valores.length) ? r.valores : null;
+    if (!vals) return { id: m.id, label: m.label, sinDato: true };
+    return { id: m.id, label: m.label, pending: num(vals[0]), overdue: m.cond.venc ? num(vals[1]) : 0, cond: m.cond };
+  });
 
-  drawerWorkSummaryCache = { key: cacheKey, at: Date.now(), data: items.filter(Boolean) };
+  drawerWorkSummaryCache = { key: cacheKey, at: Date.now(), data: items };
   renderDrawerWorkSummary(drawerWorkSummaryCache.data, isAdmin);
 }
 
@@ -1389,7 +1386,7 @@ function toggleNavDrawer() {
     if (avatarEl && AppState.User.Nombre) {
       avatarEl.textContent = AppState.User.Nombre.charAt(0).toUpperCase();
     }
-    agregarEnlacesDrawerModulosNuevos();
+    pintarEnlacesDrawer();
     if (typeof PERMISOS !== 'undefined') PERMISOS.aplicarMenu();
     const roleLabel = document.getElementById('drawer-role-label');
     if (roleLabel && AppState.User.Rol) {
@@ -1408,11 +1405,6 @@ function toggleNavDrawer() {
       const first = drawer.querySelector('.drawer-nav-link');
       if (first) first.focus({ preventScroll: true });
     }, 120);
-
-    // Refrescar estadísticas al abrir
-    if (typeof refreshDrawerStats === 'function') {
-      setTimeout(refreshDrawerStats, 50); // leve delay para que el DOM esté listo
-    }
   }
 }
 
@@ -1429,117 +1421,15 @@ document.addEventListener('keydown', (e) => {
  */
 function updateDrawerActiveLink(viewID) {
   document.querySelectorAll('.drawer-nav-link').forEach(el => el.classList.remove('active'));
-  
-  const map = {
-    'Menu': 'dnav-menu',
-    '03_Inspecciones': 'dnav-03',
-    '01_Usuarios': 'dnav-01',
-    '02_Reportes': 'dnav-02',
-    '00_Admin': 'dnav-00',
-    '04_Configuraciones': 'dnav-04',
-    '04_Actos_Condiciones': 'dnav-04ac',
-    '05_Incidentes': 'dnav-05',
-    '06_Capacitaciones': 'dnav-06',
-    '07_IPERC': 'dnav-07',
-    '08_PETAR': 'dnav-08',
-    '09_EPP': 'dnav-09',
-    '10_Charlas': 'dnav-10'
-  };
-  
   document.querySelectorAll('.drawer-nav-link[aria-current]').forEach(el => el.removeAttribute('aria-current'));
 
-  const activeId = map[viewID];
-  {
-    const el = activeId ? document.getElementById(activeId)
-      : document.querySelector('.drawer-nav-link[data-modulo="' + CSS.escape(String(viewID)) + '"]');
-    if (el) {
-      el.classList.add('active');
-      el.setAttribute('aria-current', 'page');  // nav-state-active
-    }
+  // Todo enlace a un módulo lleva data-modulo; el panel es el único sin módulo.
+  const el = viewID === 'Menu' ? document.getElementById('dnav-menu')
+    : document.querySelector('.drawer-nav-link[data-modulo="' + CSS.escape(String(viewID)) + '"]');
+  if (el) {
+    el.classList.add('active');
+    el.setAttribute('aria-current', 'page');  // nav-state-active
   }
-}
-
-/**
- * Refresca las barras del drawer con conteos reales de las tablas del DOM.
- * Se llama al abrir el drawer y al pulsar "Actualizar".
- */
-function refreshDrawerStats() {
-  // Las filas de interfaz (esqueleto / estado vacío) nunca cuentan como datos
-  function dataRowsOf(tbodyId) {
-    const tbody = document.getElementById(tbodyId);
-    return tbody ? tbody.querySelectorAll('tr:not([data-ds-ui])') : null;
-  }
-
-  function countInTable(tbodyId, colValue) {
-    const rows = dataRowsOf(tbodyId);
-    if (!rows) return null;
-    let count = 0;
-    rows.forEach(row => {
-      if (row.innerText.toLowerCase().includes(colValue.toLowerCase())) count++;
-    });
-    return count;
-  }
-
-  function setBar(statId, barId, count, total) {
-    const statEl = document.getElementById(statId);
-    const barEl  = document.getElementById(barId);
-    if (statEl) statEl.textContent = (count !== null) ? count : '—';
-    if (barEl)  barEl.style.width  = (count !== null && total > 0) ? Math.round((count / total) * 100) + '%' : '0%';
-  }
-
-  function setLabel(labelId, total) {
-    const el = document.getElementById(labelId);
-    if (el) el.textContent = (total !== null) ? `${total} total` : 'sin datos';
-  }
-
-  function setKPI(id, value) {
-    const el = document.getElementById(id);
-    if (el) el.textContent = (value !== null) ? value : '—';
-  }
-
-  function setBadge(badgeId, count) {
-    const el = document.getElementById(badgeId);
-    if (!el) return;
-    if (count !== null && count > 0) {
-      el.textContent = count;
-      el.classList.remove('hidden');
-    } else {
-      el.classList.add('hidden');
-    }
-  }
-
-  // 03 Inspecciones
-  const tbody03  = document.getElementById('inspecciones-table-body');
-  const total03  = tbody03 ? tbody03.querySelectorAll('tr:not([data-ds-ui])').length : null;
-  const pend03   = tbody03 ? countInTable('inspecciones-table-body', 'Pendiente')  : null;
-  const proc03   = tbody03 ? countInTable('inspecciones-table-body', 'En Proceso') : null;
-  const cerr03   = tbody03 ? countInTable('inspecciones-table-body', 'Cerrado')    : null;
-  setLabel('stat-label-03', total03);
-  setBar('stat-03-pendiente', 'bar-03-pendiente', pend03, total03);
-  setBar('stat-03-enproceso', 'bar-03-enproceso', proc03, total03);
-  setBar('stat-03-cerrado',   'bar-03-cerrado',   cerr03, total03);
-  setKPI('kpi-03-pendiente', pend03);
-  setKPI('kpi-03-cerrado-kpi', cerr03);
-  setBadge('dnav-badge-03', pend03);
-
-  // 02 Reportes
-  const tbody02  = document.getElementById('reportes-table-body');
-  const total02  = tbody02 ? tbody02.querySelectorAll('tr:not([data-ds-ui])').length : null;
-  const alto02   = tbody02 ? countInTable('reportes-table-body', 'Alto (Rojo)')     : null;
-  setLabel('stat-label-02', total02);
-  setBar('stat-02-critico', 'bar-02-critico', tbody02 ? countInTable('reportes-table-body', 'Crítico (Negro)') : null, total02);
-  setBar('stat-02-alto',    'bar-02-alto',    alto02, total02);
-  setKPI('kpi-02-alto', alto02);
-  setBadge('dnav-badge-02', alto02);
-
-  // 01 Usuarios
-  const tbody01  = document.getElementById('usuarios-table-body');
-  const total01  = tbody01 ? tbody01.querySelectorAll('tr:not([data-ds-ui])').length : null;
-  const act01    = tbody01 ? countInTable('usuarios-table-body', 'Activo') : null;
-  setLabel('stat-label-01', total01);
-  setBar('stat-01-activo', 'bar-01-activo', act01, total01);
-  setBar('stat-01-cesado', 'bar-01-cesado', tbody01 ? countInTable('usuarios-table-body', 'Cesado') : null, total01);
-  setKPI('kpi-01-activo', act01);
 }
 
 /**

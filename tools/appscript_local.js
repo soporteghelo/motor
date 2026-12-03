@@ -25,7 +25,8 @@ const PUERTO = parseInt(process.argv[2], 10) || 4601;
 const env = cargarCodeGs(path.join(__dirname, '..', '00_Config', 'Code.gs'),
                          { urlWeb: 'http://127.0.0.1:' + PUERTO + '/exec' });
 const raiz = env.nuevaCarpeta('SSOMA (simulado)');
-env.ejecutar(`CONFIG.ROOT_FOLDER_ID = '${raiz.getId()}'`);
+// Code.gs trae los IDs de la hoja y la carpeta reales: aquí no existen
+env.ejecutar(`CONFIG.ROOT_FOLDER_ID = '${raiz.getId()}'; CONFIG.SPREADSHEET_ID = '';`);
 const rep = env.sandbox._CrearProyecto();
 
 http.createServer((req, res) => {

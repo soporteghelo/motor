@@ -1,0 +1,30 @@
+# Usuarios en navegador real: la app de dist/ completa, a la vez.
+#   node servir.js   (en otra terminal, tras npm run build en la raíz)
+#   npx artillery run navegador.yml
+# Cada navegador consume ~150-300 MB: desde un portátil, decenas, no cientos.
+config:
+  target: "http://127.0.0.1:4602"
+  processor: "./flujos.js"
+  payload:
+    path: "usuarios.csv"
+    fields: ["dni", "password", "rol", "empresa"]
+    skipHeader: true
+    order: sequence
+  engines:
+    playwright:
+      launchOptions:
+        headless: true
+      contextOptions:
+        serviceWorkers: "block"     # cada usuario parte sin caché, como un teléfono nuevo
+      defaultNavigationTimeout: 60
+      defaultTimeout: 30
+  phases:
+    - name: llegada
+      duration: 30
+      arrivalRate: 1
+      maxVusers: 10
+
+scenarios:
+  - name: Registrar con detalle y sincronizar
+    engine: playwright
+    testFunction: registrar

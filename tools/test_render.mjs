@@ -14,6 +14,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
 
 let JSDOM;
 try { ({ JSDOM } = await import('jsdom')); }
@@ -94,11 +95,20 @@ w.__mock.aggregate = async (m, opts) => ({
 });
 // Cuenta las llamadas: con Apps Script, pedir cada KPI por separado haria que
 // el servidor releyera la hoja una vez por KPI.
-w.__mock.llamadas = { aggregate: 0, aggregateBatch: 0 };
+w.__mock.llamadas = { aggregate: 0, aggregateBatch: 0, multi: 0 };
 w.__mock.aggregateBatch = async (m, consultas) => {
   w.__mock.llamadas.aggregateBatch++;
   return { status: 'OK', valores: (consultas || []).map(c =>
     w.__ref.FILTRO_LOCAL.agregar(m, (FILAS[m] || []).slice(), c || {})) };
+};
+// AGG_MULTI del servidor: todos los modulos en UNA peticion
+w.__mock.multi = async (pedido) => {
+  w.__mock.llamadas.multi++;
+  const porModulo = {};
+  Object.keys(pedido || {}).forEach(m => {
+    porModulo[m] = { status: 'OK', valores: pedido[m].map(c => w.__ref.FILTRO_LOCAL.agregar(m, (FILAS[m] || []).slice(), c || {})) };
+  });
+  return { status: 'OK', porModulo };
 };
 w.__mock.readChildren = async (m, uuid) => (hijosPorModulo[m] || [])
   .filter(h => String(h.PARENT_UUID || h.parent_uuid) === String(uuid));
@@ -110,6 +120,7 @@ w.eval(`
   DataService.query        = (m, o) => window.__mock.query(m, o);
   DataService.aggregate    = (m, o) => { window.__mock.llamadas.aggregate++; return window.__mock.aggregate(m, o); };
   DataService.aggregateBatch = (m, c) => window.__mock.aggregateBatch(m, c);
+  DataService.provider.agregadoMulti = (p) => window.__mock.multi(p);
   DataService.count        = (m, o) => window.__mock.query(m, o).then(r => ({ status: r.status, total: r.total }));
   DataService.readChildren = (m, u) => window.__mock.readChildren(m, u);
   DataService.resolveMedia = (v)    => Promise.resolve(v);
@@ -136,7 +147,12 @@ log(!!MR, 'MOTOR_RENDER está disponible en la página');
 log(typeof w.esc === 'function', 'esc() global disponible para el escapado');
 
 const MODULOS = PERMISOS.modulos().map(m => m.id);
-log(MODULOS.length === 10, 'Se descubren los 10 módulos de trabajo (' + MODULOS.length + ')');
+// Tantos como subconfigs de trabajo registrados: un número fijo haría fallar
+// la prueba cada vez que se añade un módulo.
+const { leerSubconfigs } = createRequire(import.meta.url)('./subconfigs.js');
+const EN_DISCO = leerSubconfigs({ todos: true }).mods.filter(m => !PERMISOS.esTransversal(m.modulo)).map(m => m.modulo);
+log(MODULOS.length === EN_DISCO.length && EN_DISCO.every(id => MODULOS.indexOf(id) !== -1),
+    'Se descubren los ' + EN_DISCO.length + ' módulos de trabajo del disco (' + MODULOS.length + ')');
 
 // Una fila de ejemplo por módulo, con valores en todos los campos visibles
 for (const mod of MODULOS) {
@@ -593,6 +609,199 @@ MR.recargar('03_Inspecciones', { filtros: {}, busqueda: '', cond: null });
 await esperar(200);
 
 FILAS['03_Inspecciones'] = MUCHAS.slice(0, 2);
+
+// =========================================================================
+seccion('El subconfig manda: panel, menú lateral y Resumen de trabajo');
+// Ninguno de los tres puede tener una lista de módulos escrita a mano: con
+// ella, el módulo 12 caería en «Más módulos» y el menú contaría mal.
+const META = PERMISOS.modulos();
+log(META.every(m => m.menu && m.menu.grupo && m.menu.titulo && typeof m.menu.orden === 'number'),
+    'Cada módulo trae su Menu (grupo, título, orden) desde el subconfig');
+log(META.map(m => m.menu.orden).every((o, i, a) => !i || a[i - 1] <= o),
+    'PERMISOS.modulos() viene ordenado por Menu.orden');
+
+w.showView('Menu');
+await esperar(120);
+const tarjetasDe = g => qa('#dash-grp-' + g + '-grid .mnu-card').map(c => c.getAttribute('data-modulo'));
+log(JSON.stringify(tarjetasDe('campo')) ===
+    JSON.stringify(['03_Inspecciones', '04_Actos_Condiciones', '05_Incidentes', '10_Charlas', '09_EPP']),
+    'Grupo «Operación en campo»: sus módulos en su orden (' + tarjetasDe('campo').join(', ') + ')');
+log(JSON.stringify(tarjetasDe('gestion')) ===
+    JSON.stringify(['02_Reportes', '01_Usuarios', '04_Configuraciones', '00_Admin']),
+    'Grupo «Análisis y administración»: primero el módulo de trabajo, después los transversales');
+const webs = q('.mnu-card[data-modulo="11_Webs"]');
+log(!!webs && webs.closest('#dash-grp-otros-grid') && /Normativa/.test(webs.textContent),
+    'Un módulo con Menu.grupo "otros" sale en «Más módulos» con su subtítulo propio');
+log(!q('#dash-grp-otros').hidden, 'El grupo «Más módulos» se muestra cuando tiene tarjetas');
+
+w.toggleNavDrawer();
+await esperar(80);
+const enlaces = id => Array.from(d.querySelectorAll('#' + id + ' .drawer-nav-link')).map(b => b.getAttribute('data-modulo'));
+log(JSON.stringify(enlaces('drawer-nav-work')) ===
+    JSON.stringify(['03_Inspecciones', '04_Actos_Condiciones', '05_Incidentes', '10_Charlas']),
+    'Menú lateral: los 4 primeros por orden de uso, a la vista (' + enlaces('drawer-nav-work').join(', ') + ')');
+log(enlaces('drawer-nav-extra').length === META.length - 4 && !d.getElementById('drawer-nav-more').hidden,
+    'El resto, detrás de «Ver más módulos» (' + enlaces('drawer-nav-extra').length + ')');
+w.toggleNavDrawer();
+w.toggleNavDrawer();
+await esperar(80);
+log(d.querySelectorAll('#nav-drawer .drawer-nav-link[data-modulo="08_PETAR"]').length === 1,
+    'Abrir el menú dos veces no duplica enlaces');
+w.toggleNavDrawer();
+
+const petar = w.drawerCondicionesModulo('08_PETAR');
+log(petar && petar.pend.Estado.in.indexOf('Aprobado') !== -1 && petar.pend.Estado.in.indexOf('Rechazado') === -1,
+    'PETAR: «Aprobado» cuenta como pendiente y «Rechazado» no (antes la regex lo invertía)');
+log(petar && petar.venc && Array.isArray(petar.venc.$o) && petar.venc.Estado,
+    'PETAR: vencido = misma condición que su KPI «Vencidos sin cerrar» (fecha u hora de fin pasada)');
+const insp = w.drawerCondicionesModulo('03_Inspecciones');
+log(insp && insp.venc && insp.venc.Plazo && insp.venc.Plazo.lt === '@hoy', 'Inspecciones: vencido por su campo Plazo');
+log(w.drawerCondicionesModulo('02_Reportes') === null, 'Un módulo sin estados no aparece en el Resumen de trabajo');
+
+// El Resumen de trabajo de verdad: una fila PETAR "Aprobado" de ayer es un
+// permiso vivo que ya debió cerrarse.
+const ayer = new Date(Date.now() - 86400000 - 5 * 3600000).toISOString().slice(0, 10);
+const filasPetarAntes = FILAS['08_PETAR'];
+FILAS['08_PETAR'] = [
+  { UUID: 'p1', Estado: 'Aprobado', Fecha: ayer, Hora_Fin: '18:00' },
+  { UUID: 'p2', Estado: 'Solicitado', Fecha: '2999-01-01', Hora_Fin: '18:00' },
+  { UUID: 'p3', Estado: 'Rechazado', Fecha: ayer, Hora_Fin: '18:00' }
+];
+const cifrasPetar = () => {
+  const fila = Array.from(d.querySelectorAll('#drawer-work-summary-body .drawer-work-row'))
+    .find(r => /PETAR/.test(r.textContent));
+  return fila ? fila.querySelector('.drawer-work-count').textContent + '/' +
+    ((fila.querySelector('.drawer-work-overdue') || {}).textContent || '0') : '';
+};
+const antesMulti = w.__mock.llamadas.multi, antesLote = w.__mock.llamadas.aggregateBatch;
+await w.loadDrawerWorkSummary(true);
+log(cifrasPetar() === '2/1', 'Resumen de trabajo de PETAR: 2 pendientes y 1 vencido (' + (cifrasPetar() || 'sin fila') + ')');
+log(w.__mock.llamadas.multi - antesMulti === 1 && w.__mock.llamadas.aggregateBatch === antesLote,
+    'Todo el Resumen de trabajo sale de UNA petición (AGG_MULTI), no de una por módulo');
+
+// Un Code.gs anterior no conoce AGG_MULTI: se reparte en una por módulo.
+w.eval(`window.__multiReal = DataService.provider.agregadoMulti; DataService.provider.agregadoMulti = async () => null;`);
+const loteAntes = w.__mock.llamadas.aggregateBatch;
+await w.loadDrawerWorkSummary(true);
+const conEstado = PERMISOS.modulos().filter(m => w.drawerCondicionesModulo(m.id)).length;
+log(cifrasPetar() === '2/1' && w.__mock.llamadas.aggregateBatch - loteAntes === conEstado,
+    'Con un servidor sin AGG_MULTI, cae a un aggregateBatch por módulo y da las mismas cifras (' +
+    (w.__mock.llamadas.aggregateBatch - loteAntes) + ' peticiones)');
+w.eval(`DataService.provider.agregadoMulti = window.__multiReal;`);
+FILAS['08_PETAR'] = filasPetarAntes;
+
+// Un módulo nuevo SIN las claves nuevas sigue funcionando con los respaldos.
+w.eval(`window.SUBCONFIG_99_PRUEBA = { Config_Modular: { NombreInterno: '99_Prueba', Titulo: 'Prueba nueva', Card_Icon: 'science',
+  AdminRole: { canCreate: true, canRead: true, canUpdate: true, canDelete: true, alcance: 'todos' } },
+  Variables: { UUID: { type: 'Hidden_UUID' }, Estado: { type: 'Enum', acceptedValues: ['Abierto', 'Cerrado'] } } };
+  PERMISOS._cacheModulos = null;`);
+const nuevo = PERMISOS.modulos().find(m => m.id === '99_Prueba');
+log(nuevo && nuevo.menu.grupo === 'otros' && nuevo.menu.icono === 'science' && PERMISOS.modulos().slice(-1)[0].id === '99_Prueba',
+    'Sin Menu: va a «Más módulos», con su Card_Icon y al final del orden');
+const condNuevo = w.drawerCondicionesModulo('99_Prueba');
+log(condNuevo && JSON.stringify(condNuevo.pend.Estado.in) === '["Abierto"]', 'Sin Flujo: los pendientes se deducen como antes');
+w.showView('Menu');
+await esperar(80);
+log(!!q('#dash-grp-otros-grid .mnu-card[data-modulo="99_Prueba"]'), 'Y su tarjeta aparece en el panel sin tocar el núcleo');
+w.eval(`delete window.SUBCONFIG_99_PRUEBA; PERMISOS._cacheModulos = null;`);
+
+// El alcance del navegador replica el del servidor con `Responsables`.
+const userAntes = AppState.User;
+AppState.User = Object.assign({}, userAntes, { Rol: 'Supervisor', DNI: '22222222', Nombre: 'Luis Supervisor' });
+const vis08 = PERMISOS.filtrarDatos('08_PETAR', [
+  { UUID: 'a', Supervisor_DNI: '22222222' },
+  { UUID: 'b', creado_por_dni: '22222222' },
+  { UUID: 'c', Responsable: 'Luis Supervisor' },
+  { UUID: 'd', Supervisor_DNI: '99999999' }
+]).map(f => f.UUID).join('');
+log(vis08 === 'ab', 'Supervisor en PETAR: ve lo suyo y donde figura en Responsables, no por coincidencia de nombre (' + vis08 + ')');
+AppState.User = userAntes;
+
+// =========================================================================
+seccion('Desplegables REF con un origen grande (5 000 personas)');
+// Antes cada formulario descargaba la tabla de origen ENTERA y la guardaba en
+// localStorage con la misma clave que la copia del Resumen; al llenarse la
+// cuota, el desplegable decía «Sin datos disponibles».
+const PERSONAS = Array.from({ length: 5000 }, (_, i) => ({
+  UUID: 'u' + i, DNI: String(70000000 + i), Nombre_Completo: 'Persona ' + i, Rol: 'Trabajador', Status: 'Activo' }));
+const usuariosAntes = FILAS['01_Usuarios'], charlasAntes = FILAS['10_Charlas'];
+FILAS['01_Usuarios'] = PERSONAS;
+const consultasUsuarios = { pagina: 0, busqueda: 0 };
+const queryOrig = w.__mock.query;
+w.__mock.query = async (m, o) => {
+  if (m === '01_Usuarios') consultasUsuarios[o && o.busqueda ? 'busqueda' : 'pagina']++;
+  return queryOrig(m, o);
+};
+const escritas = [];
+const setItemOrig = w.Storage.prototype.setItem;
+w.Storage.prototype.setItem = function (k, v) { escritas.push(k); return setItemOrig.call(this, k, v); };
+w.eval('MOTOR_CACHE._memRef = {};');
+
+const slugCh = MR.slug('10_Charlas');
+const selExpositor = () => q('#' + slugCh + '-f-Expositor_DNI');
+w.showView('10_Charlas');
+await esperar(300);
+w.changeInternalView('10_Charlas', 'Edicion');
+await esperar(400);
+log(selExpositor() && selExpositor().options.length === 501,
+    'El desplegable trae una página (500), no las 5 000 (' + (selExpositor() ? selExpositor().options.length - 1 : '?') + ')');
+log(typeof (selExpositor() || {})._sbRemoto === 'function', 'Y como el origen no cabe, el buscador consulta al servidor');
+log(!escritas.some(k => /^refdata_01_Usuarios$|^ref:/.test(k)),
+    'Las opciones no se escriben en localStorage (' + (escritas.filter(k => /01_Usuarios|^ref:/.test(k)).join(', ') || 'nada') + ')');
+
+const buscador = selExpositor().parentNode.querySelector('.sb-input');
+log(!!buscador, 'El desplegable REF lleva su buscador');
+if (buscador) {
+  buscador.focus();
+  buscador.value = 'Persona 4321';
+  buscador.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await esperar(700);
+  log(Array.from(selExpositor().options).some(o => o.value === '70004321'),
+      'Al escribir, la persona que no estaba en la página llega del servidor y se puede elegir');
+  const lista = selExpositor().parentNode.querySelector('.sb-lista');
+  log(lista && /Persona 4321/.test(lista.textContent), 'Y aparece en la lista del buscador');
+  buscador.blur();
+}
+
+const pagAntes = consultasUsuarios.pagina;
+w.changeInternalView('10_Charlas', 'Resumen');
+await esperar(200);
+w.changeInternalView('10_Charlas', 'Edicion');
+await esperar(300);
+log(consultasUsuarios.pagina === pagAntes && selExpositor().options.length === 501,
+    'Abrir otro formulario antes de 10 min usa la copia: no vuelve a pedir la lista');
+
+// Editar un registro cuyo expositor no viene en la página: antes el campo
+// quedaba vacío y guardar lo borraba.
+FILAS['10_Charlas'] = [Object.assign({}, charlasAntes[0], { UUID: 'CHL-REF', Expositor_DNI: '70004999', Expositor: 'Persona 4999' })]
+  .concat(charlasAntes);
+w.showView('10_Charlas');
+await esperar(300);
+w.changeInternalView('10_Charlas', 'Edicion', 'CHL-REF');
+await esperar(400);
+const opElegida = selExpositor().options[selExpositor().selectedIndex];
+log(selExpositor().value === '70004999' && opElegida && opElegida.textContent === 'Persona 4999',
+    'Al editar, el REF conserva su valor aunque no esté en la lista, con el nombre guardado (' + selExpositor().value + ')');
+
+// Cuota de localStorage llena: el desplegable sigue funcionando
+w.Storage.prototype.setItem = function () { throw new w.DOMException('Cuota excedida', 'QuotaExceededError'); };
+w.eval('MOTOR_CACHE._memRef = {};');
+w.changeInternalView('10_Charlas', 'Edicion');
+await esperar(400);
+log(selExpositor().options.length === 501, 'Con la cuota de localStorage llena, el desplegable se llena igual');
+w.Storage.prototype.setItem = setItemOrig;
+
+w.__mock.query = queryOrig;
+FILAS['01_Usuarios'] = usuariosAntes;
+FILAS['10_Charlas'] = charlasAntes;
+w.eval('MOTOR_CACHE._memRef = {};');
+
+w.eval(`window.__ref.PDF = PDF_TEMPLATE;`);
+const PDF = w.__ref.PDF;
+log(PDF.plantillaBase('05_Incidentes').bloques[0].titulo === 'Reporte Flash de Incidente',
+    'PDF de 05_Incidentes: su formato Flash Report llega por el gancho `pdf` del módulo');
+log(/^Informe de /.test(PDF.plantillaBase('03_Inspecciones').bloques[0].titulo),
+    'Los demás módulos conservan el informe genérico');
 
 console.log(`\nRESULTADO: ${ok} correctas, ${fallos} fallidas`);
 process.exit(fallos ? 1 : 0);

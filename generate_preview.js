@@ -79,7 +79,7 @@ window.google = {
                 }
                 return;
             }
-            if (action === "read_all" || action === "read" || action === "READ_DB" || action === "read_db") {
+            if (action === "read_all" || action === "read" || action === "READ_DB" || action === "read_db" || action === "QUERY_DB") {
                 for (let i = 1; i <= 30; i++) {
                     if (module === "01_Usuarios") {
                         payload.push({
@@ -328,6 +328,16 @@ window.google = {
             }
             if (action === "GET_CONFIG" || action === "SAVE_CONFIG") {
                 setTimeout(() => successCb(JSON.stringify({ status: 'OK', payload: {}, config: req.config || {}, msg: 'Config mock' })), 200);
+                return;
+            }
+
+            // QUERY_DB: una página de los mismos datos (la usan los REF y los
+            // Resumen). Sin filtros: el simulado solo reparte página y total.
+            if (action === "QUERY_DB") {
+                const desde = Math.max(0, parseInt(req.desde, 10) || 0), tam = Math.max(1, parseInt(req.pageSize, 10) || 50);
+                const pagina = payload.slice(desde, desde + tam);
+                setTimeout(() => successCb(JSON.stringify({ status: "OK", payload: pagina, total: payload.length, desde: desde,
+                                                             hayMas: desde + pagina.length < payload.length })), 300);
                 return;
             }
 

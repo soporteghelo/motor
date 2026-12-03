@@ -1,0 +1,16 @@
+{
+  "name": "motor-pruebas-carga",
+  "private": true,
+  "description": "Pruebas de carga con varios usuarios a la vez (Artillery + Playwright). Dependencias aparte de la app.",
+  "scripts": {
+    "emulador": "node ../appscript_local.js",
+    "preparar": "node preparar.js",
+    "servidor": "artillery run servidor.yml --output resultados/servidor.json",
+    "navegador": "artillery run navegador.yml --output resultados/navegador.json",
+    "verificar": "node verificar.js",
+    "sin-conexion": "node sin_conexion.js"
+  },
+  "dependencies": {
+    "artillery": "^2.0.34"
+  }
+}

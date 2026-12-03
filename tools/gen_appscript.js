@@ -17,7 +17,7 @@ const fs     = require('fs');
 const path   = require('path');
 const vm     = require('vm');
 const crypto = require('crypto');
-const { ROOT, snake, CAMPOS_RESP, leerSubconfigs } = require('./subconfigs');
+const { ROOT, leerSubconfigs } = require('./subconfigs');
 
 const CODE_GS = path.join(ROOT, '00_Config', 'Code.gs');
 const SISTEMA_MODULO   = ['Creado_Por_DNI', 'Creado_En', 'Actualizado_En'];
@@ -83,7 +83,8 @@ mods.sort((a, b) => a.modulo.localeCompare(b.modulo)).forEach(m => {
     };
     return;
   }
-  const responsables = nombres.filter(n => CAMPOS_RESP.indexOf(snake(n)) !== -1);
+  // Config_Modular.Responsables (o el respaldo por nombre): tools/subconfigs.js
+  const responsables = m.responsables;
   const colEmpresa = columnaEmpresa(nombres);
   esquema.modulos[m.modulo] = {
     hoja: m.modulo,

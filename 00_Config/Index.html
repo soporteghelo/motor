@@ -1719,60 +1719,17 @@
         <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dashboard</span>
         <span class="flex-1">Panel Principal</span>
       </button>
-      <button type="button" data-modulo="03_Inspecciones" onclick="toggleNavDrawer(); showView('03_Inspecciones')" class="drawer-nav-link w-full text-left" id="dnav-03">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">assignment</span>
-        <span class="flex-1">Inspecciones</span>
-        <span class="text-[9px] font-black bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-03"></span>
-      </button>
-      <button type="button" data-modulo="05_Incidentes" onclick="toggleNavDrawer(); showView('05_Incidentes')" class="drawer-nav-link w-full text-left" id="dnav-05">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">personal_injury</span>
-        <span class="flex-1">Incidentes</span>
-        <span class="text-[9px] font-black bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-05"></span>
-      </button>
-      <button type="button" data-modulo="06_Capacitaciones" onclick="toggleNavDrawer(); showView('06_Capacitaciones')" class="drawer-nav-link w-full text-left" id="dnav-06">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">school</span>
-        <span class="flex-1">Capacitaciones</span>
-        <span class="text-[9px] font-black bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-06"></span>
-      </button>
-      <button type="button" data-modulo="07_IPERC" onclick="toggleNavDrawer(); showView('07_IPERC')" class="drawer-nav-link w-full text-left" id="dnav-07">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">grid_view</span>
-        <span class="flex-1">Matriz IPERC</span>
-        <span class="text-[9px] font-black bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-07"></span>
-      </button>
+      <!-- Módulos de trabajo: los genera pintarEnlacesDrawer() (App_Routing) desde
+           Config_Modular.Menu de cada subconfig. Los primeros 4 a la vista, el resto
+           detrás de «Ver más módulos». No se escriben a mano. -->
+      <div id="drawer-nav-work"></div>
 
       <button type="button" id="drawer-nav-more" class="drawer-nav-more" onclick="setDrawerNavExpanded(this.getAttribute('aria-expanded') !== 'true')" aria-expanded="false" aria-controls="drawer-nav-extra">
         <span class="material-symbols-outlined text-[17px]" aria-hidden="true">expand_more</span>
         <span data-drawer-more-label>Ver más módulos</span>
       </button>
 
-      <div id="drawer-nav-extra" hidden>
-      <button type="button" data-modulo="08_PETAR" onclick="toggleNavDrawer(); showView('08_PETAR')" class="drawer-nav-link w-full text-left" id="dnav-08">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">assignment_turned_in</span>
-        <span class="flex-1">Permisos (PETAR)</span>
-        <span class="text-[9px] font-black bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-08"></span>
-      </button>
-      <button type="button" data-modulo="09_EPP" onclick="toggleNavDrawer(); showView('09_EPP')" class="drawer-nav-link w-full text-left" id="dnav-09">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">shield</span>
-        <span class="flex-1">Entrega de EPP</span>
-        <span class="text-[9px] font-black bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-09"></span>
-      </button>
-      <button type="button" data-modulo="10_Charlas" onclick="toggleNavDrawer(); showView('10_Charlas')" class="drawer-nav-link w-full text-left" id="dnav-10">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">campaign</span>
-        <span class="flex-1">Charlas 5 Minutos</span>
-        <span class="text-[9px] font-black bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-10"></span>
-      </button>
-      <button type="button" data-modulo="02_Reportes" onclick="toggleNavDrawer(); showView('02_Reportes')" class="drawer-nav-link w-full text-left" id="dnav-02">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">analytics</span>
-        <span class="flex-1">Reportes</span>
-        <span class="text-[9px] font-black bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-02"></span>
-      </button>
-
-      <button type="button" data-modulo="04_Actos_Condiciones" onclick="toggleNavDrawer(); showView('04_Actos_Condiciones')" class="drawer-nav-link w-full text-left" id="dnav-04ac">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">report_problem</span>
-        <span class="flex-1">Actos y Condiciones</span>
-        <span class="text-[9px] font-black bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-04ac"></span>
-      </button>
-      </div>
+      <div id="drawer-nav-extra" hidden></div>
       </div>
 
       <div class="text-[9px] font-black text-on-surface-variant/50 uppercase tracking-[0.12em] px-2 pt-3 pb-1.5">Configuración y administración</div>

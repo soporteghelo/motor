@@ -21,3 +21,8 @@ keystore.properties
 *.keystore
 *.jks
 .ota-test-*/
+
+# Pruebas de carga: cuentas y resultados de cada corrida
+tools/carga/usuarios.csv
+tools/carga/resultados/
+tools/carga/*.log

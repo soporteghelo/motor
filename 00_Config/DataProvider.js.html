@@ -258,6 +258,19 @@ const FILTRO_LOCAL = {
 // El backend aplica las mismas reglas de rol que el RLS de Supabase, guarda
 // los archivos en Drive (DATA/<módulo>/<fecha>) y los entrega como dataURL
 // solo a quien puede ver el registro: los archivos nunca se hacen públicos.
+/**
+ * Error de leerHijos() cuando no se pudo leer el detalle (sin red, sesión
+ * caducada, servidor caído). Quien lo recibe NO debe tratarlo como «cero
+ * filas»: la Edición bloquea el guardado y el PDF no se archiva incompleto.
+ */
+function detalleNoLeido_(r) {
+  const e = new Error('No se pudo cargar el detalle del registro' +
+    ((r && r.msg) ? ': ' + r.msg : '') + '.');
+  e.detalleNoLeido = true;
+  e.transitorio = !r || r.transitorio !== false;
+  return e;
+}
+
 const AppsScriptProvider = {
   nombre: 'appscript',
   etiqueta: 'Google Sheets + Drive (Apps Script)',
@@ -362,10 +375,38 @@ const AppsScriptProvider = {
     if (!r || r.status !== 'OK' || !Array.isArray(r.valores)) return r || { status: 'ERROR', msg: 'Respuesta vacía.' };
     return { status: 'OK', valores: r.valores };
   },
+
+  /**
+   * Los lotes de VARIOS modulos en una sola peticion (AGG_MULTI): una
+   * ejecucion de Apps Script en vez de una por modulo.
+   * null = el servidor es un Code.gs anterior que no conoce la accion; la
+   * fachada reparte entonces en un aggregateBatch por modulo. Hace falta
+   * porque la app se actualiza por OTA/Vercel y Code.gs se pega a mano:
+   * durante un tiempo conviven versiones distintas.
+   */
+  async agregadoMulti(pedido) {
+    const modulos = {};
+    Object.keys(pedido || {}).forEach(id => {
+      modulos[id] = (pedido[id] || []).map(c => ({
+        metrica: c.metrica || 'count', campo: c.campo || '', cond: c.cond || {}
+      }));
+    });
+    const r = await this._call({ action: 'AGG_MULTI', modulos });
+    if (r && r.status === 'ERROR' && /no reconocida/i.test(String(r.msg || ''))) return null;
+    // Un OK sin porModulo tampoco es esta acción (un intermediario o un
+    // simulador que responde OK a todo): se reparte por módulo.
+    if (r && r.status === 'OK' && !r.porModulo) return null;
+    if (!r || r.status !== 'OK') return r || { status: 'ERROR', msg: 'Respuesta vacía.' };
+    return { status: 'OK', porModulo: r.porModulo };
+  },
   async leerHijos(module, parentUuid) {
     if (!parentUuid) return [];
     const r = await this._call({ action: 'READ_CHILDREN', moduleName: module, parentUuid });
-    return (r && r.status === 'OK' && Array.isArray(r.payload)) ? r.payload : [];
+    // «No hay filas» y «no se pudo preguntar» NO son lo mismo: devolver []
+    // sin red hacía que editar un registro y guardarlo BORRARA su detalle en
+    // el servidor. Si la lectura falla, se lanza (ver detalleNoLeido_).
+    if (!r || r.status !== 'OK') throw detalleNoLeido_(r);
+    return Array.isArray(r.payload) ? r.payload : [];
   },
 
   // ── Escritura ──
@@ -1630,7 +1671,7 @@ const SupabaseProvider = {
     const childTable = this._childTable(modulo);
     if (!childTable || !parentUuid) return [];
     const r = await this._fetch(`/${childTable}?parent_uuid=eq.${encodeURIComponent(parentUuid)}&select=*`);
-    if (r.status !== 'OK') return [];
+    if (!r || r.status !== 'OK') throw detalleNoLeido_(r);   // nunca [] por un fallo: ver AppsScriptProvider
     return (r._raw || []).map(f => this._hijoAFrontend(modulo, f));
   },
 
@@ -1861,6 +1902,30 @@ const DataService = {
   aggregateBatch: (module, consultas) => DataService.provider.agregadoLote
     ? DataService.provider.agregadoLote(module, consultas)
     : Promise.resolve({ status: 'ERROR', msg: 'Agregados no disponibles con este proveedor.' }),
+  /**
+   * Los agregados de VARIOS modulos de una vez (el Resumen de trabajo del
+   * menu lateral). Mismo contrato en los dos proveedores:
+   * @param {Object<string, Array<{metrica?:string, campo?:string, cond?:Object}>>} pedido
+   * @returns {Promise<{status:string, porModulo?:Object<string,{status:string, valores?:Array, msg?:string}>, msg?:string}>}
+   *   Un modulo que falle trae su propio status de error; los demas siguen.
+   * Apps Script lo resuelve en UNA peticion (AGG_MULTI). Supabase reparte en
+   * un aggregateBatch por modulo: cada conteo usa un indice y sale casi
+   * gratis; si algun dia hace falta, una RPC no cambia este contrato.
+   */
+  async aggregateMulti(pedido) {
+    const ids = Object.keys(pedido || {});
+    if (!ids.length) return { status: 'OK', porModulo: {} };
+    const p = DataService.provider;
+    if (p.agregadoMulti) {
+      const r = await p.agregadoMulti(pedido);
+      if (r) return r;
+    }
+    const res = await Promise.all(ids.map(id => DataService.aggregateBatch(id, pedido[id])
+      .catch(e => ({ status: 'ERROR', msg: (e && e.message) || String(e) }))));
+    const porModulo = {};
+    ids.forEach((id, i) => { porModulo[id] = res[i] || { status: 'ERROR', msg: 'Sin respuesta.' }; });
+    return { status: 'OK', porModulo };
+  },
   create:     (module, data)     => DataService.provider.create(module, data),
   update:     (module, data)     => DataService.provider.update(module, data),
   /**

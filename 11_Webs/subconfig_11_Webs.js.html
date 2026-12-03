@@ -29,6 +29,16 @@ var SUBCONFIG_11_WEBS = {
     RELATIONAL_KEY: "UUID",
     Relational_Fields: [],
 
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "otros", titulo: "Sitios web", sub: "Normativa y enlaces útiles", icono: "language", acento: "slate", orden: 100 },
+    Busqueda: "Buscar por título o clasificación...",
+    Responsables: [],
+
     // Catálogo compartido, no datos personales: todos ven todo, solo el
     // Admin lo mantiene.
     AdminRole:      { canCreate: true,  canRead: true, canUpdate: true,  canDelete: true,  alcance: "todos" },

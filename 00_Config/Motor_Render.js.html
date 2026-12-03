@@ -56,6 +56,7 @@ const MOTOR_RENDER = {
   _datos: {},        // caché de filas por módulo
   _archivos: {},     // archivos pendientes del formulario abierto
   _refs: {},         // nombre visible elegido en cada campo REF
+  _sinDetalle: {},   // módulo → true si al editar no se pudo leer el detalle (no se deja guardar)
 
   // =======================================================================
   // 1 · LECTURA DEL SUBCONFIG
@@ -876,6 +877,15 @@ const MOTOR_RENDER = {
           const el = root.querySelector('#' + CSS.escape(this.idCampo(modulo, k)));
           if (!el || el.tagName === 'CANVAS' || el.type === 'file') return;
           const val = r[k] == null ? '' : String(r[k]);
+          if (el.tagName === 'SELECT' && val && el.hasAttribute('data-ref') &&
+              !Array.from(el.options).some(o => o.value === val)) {
+            // REF cuyo valor no vino en la lista: la persona ya no está visible
+            // para este rol, o el origen es mayor que una página. Sin esto,
+            // `el.value = val` no hacía nada y guardar BORRABA el campo.
+            const gemelo = k.replace(/_DNI$/, '');
+            PWA_SKILLS._conservarValorRef(el, val, (gemelo !== k && r[gemelo]) || '');
+            return;
+          }
           if (el.tagName === 'SELECT' && val && !Array.from(el.options).some(o => o.value === val)) {
             // Valor escrito a mano con allowOtherValues
             const otro = root.querySelector('#' + CSS.escape(this.idCampo(modulo, k) + '-otro'));
@@ -890,12 +900,22 @@ const MOTOR_RENDER = {
           this._refs[modulo][k] = (op && op.value) ? op.textContent.trim() : '';
         });
 
-        // Detalle: se pide al servidor. Sin esto, guardar borraba las filas hijas.
+        // Detalle. Guardar SUSTITUYE las filas del servidor por las del
+        // formulario, así que el formulario tiene que traerlas todas:
+        //  1. si el registro aún espera en la cola, su última versión encolada
+        //     es la verdad (es la que va a sustituir a la del servidor);
+        //  2. si no, se piden al servidor;
+        //  3. si no se pudieron leer (sin red), NO se deja guardar: con el
+        //     detalle vacío, guardar borraba las filas que ya existían.
         if (contHijos) {
           contHijos.innerHTML = '';
-          let filas = [];
-          try { filas = await DataService.readChildren(modulo, r.UUID); } catch (e) { filas = []; }
-          filas.forEach(f => this.agregarFila(modulo, f));
+          let filas = await this._hijosEnCola(modulo, r.UUID);
+          if (!filas) {
+            try { filas = await DataService.readChildren(modulo, r.UUID); }
+            catch (e) { filas = null; }
+          }
+          if (filas) filas.forEach(f => this.agregarFila(modulo, f));
+          else this._bloquearPorDetalle(modulo, root);
           this.contarHijos(modulo);
         }
         this._hook(modulo, 'edicion', { modulo: modulo, uuid: uuid, registro: r, root: root, nuevo: false });
@@ -949,6 +969,48 @@ const MOTOR_RENDER = {
         esc(s) + '-hijos-vacio">' + esc(V.Hijos.vacio || 'Todavía no agregaste filas al detalle.') + '</div>';
     }
     this.contarHijos(modulo);
+    this._desbloquearDetalle(modulo, root);
+  },
+
+  /**
+   * Filas del detalle de un registro que sigue en la cola sin subir: las de su
+   * última versión encolada. null si no está en la cola (hay que leerlas del
+   * servidor). Así se puede editar sin red lo que se guardó sin red.
+   */
+  _hijosEnCola: async function(modulo, uuid) {
+    if (typeof readAllPendings !== 'function') return null;
+    try {
+      if (typeof localDB !== 'undefined' && !localDB && typeof initOfflineDB === 'function') await initOfflineDB();
+      const items = (await readAllPendings()).filter(it =>
+        it.module === modulo && it.payload && String(it.payload.UUID) === String(uuid));
+      if (!items.length) return null;
+      items.sort((a, b) => (a.localQueueId || 0) - (b.localQueueId || 0));
+      const ult = items[items.length - 1];
+      return Array.isArray(ult.childPayload) ? ult.childPayload : [];
+    } catch (e) { return null; }
+  },
+
+  /** Sin el detalle a la vista, guardar lo borraría: se avisa y se impide. */
+  _bloquearPorDetalle: function(modulo, root) {
+    const s = this.slug(modulo);
+    this._sinDetalle[modulo] = true;
+    const cont = root.querySelector('#' + CSS.escape(s + '-hijos'));
+    if (cont) {
+      cont.innerHTML = '<div id="' + esc(s) + '-sin-detalle" role="alert" class="rounded-xl px-4 py-3 text-[13px] font-semibold" ' +
+        'style="background:var(--st-warn-bg);color:var(--st-warn-fg);border:1px solid var(--st-warn-bd)">' +
+        'Sin conexión no se pudo cargar el detalle de este registro. Para no borrar sus filas, ' +
+        'este registro solo se puede guardar con conexión. Vuelve a abrirlo cuando tengas señal.</div>';
+    }
+    root.querySelectorAll('button[onclick^="MOTOR_RENDER.guardar("], button[onclick*="agregarFilas"]').forEach(b => {
+      b.disabled = true; b.setAttribute('aria-disabled', 'true'); b.classList.add('opacity-50', 'cursor-not-allowed');
+    });
+  },
+
+  _desbloquearDetalle: function(modulo, root) {
+    this._sinDetalle[modulo] = false;
+    root.querySelectorAll('button[onclick^="MOTOR_RENDER.guardar("], button[onclick*="agregarFilas"]').forEach(b => {
+      b.disabled = false; b.removeAttribute('aria-disabled'); b.classList.remove('opacity-50', 'cursor-not-allowed');
+    });
   },
 
   // ── Tabla hija ──────────────────────────────────────────────────────────
@@ -1112,6 +1174,11 @@ const MOTOR_RENDER = {
   },
 
   guardar: async function(modulo) {
+    // El botón ya está deshabilitado; esto cubre cualquier otra vía de llamada
+    if (this._sinDetalle[modulo]) {
+      PWA_SKILLS.toast('Este registro solo se puede guardar con conexión: sin ella no se cargó su detalle y se borraría.', 'error', 6000);
+      return;
+    }
     const vars = this.variables(modulo);
     const { datos, hijos } = this.recolectar(modulo);
 
@@ -1181,7 +1248,10 @@ const MOTOR_RENDER = {
       changeInternalView(modulo, 'Resumen');
     } catch (err) {
       console.error('No se pudo guardar ' + modulo + ':', err);
-      PWA_SKILLS.toast('No se pudo guardar. Vuelve a intentarlo.', 'error', 5000);
+      const sinEspacio = err && (err.name === 'QuotaExceededError' || /quota/i.test(err.message || ''));
+      PWA_SKILLS.toast(sinEspacio
+        ? 'No se pudo guardar: el teléfono no tiene espacio libre. Libera espacio y vuelve a intentarlo; lo escrito sigue en pantalla.'
+        : 'No se pudo guardar. Vuelve a intentarlo.', 'error', 6000);
     }
   },
 
@@ -1338,10 +1408,20 @@ const MOTOR_RENDER = {
     // que nadie llenaba y el detalle salía vacío siempre.
     if (this.cfg(modulo).CHILD_TABLE) {
       const lista = q(s + '-det-hijos'), conteo = q(s + '-det-conteo');
-      let hijos = [];
-      try { hijos = await DataService.readChildren(modulo, r.UUID); } catch (e) { hijos = []; }
+      // Pendiente en la cola → su versión encolada; si no, el servidor
+      let hijos = await this._hijosEnCola(modulo, r.UUID);
+      let sinLeer = false;
+      if (!hijos) {
+        try { hijos = await DataService.readChildren(modulo, r.UUID); } catch (e) { hijos = []; sinLeer = true; }
+      }
       if (conteo) conteo.textContent = hijos.length ? hijos.length + ' fila(s)' : '';
-      if (lista) lista.innerHTML = hijos.length ? this.tablaHijos(modulo, hijos) :
+      // «No se pudo leer» no es «no tiene filas»: decirlo evita que alguien
+      // crea que el registro perdió su detalle
+      if (lista && sinLeer) lista.innerHTML =
+        '<div class="ds-empty" role="status">' +
+          '<span class="material-symbols-outlined ds-empty-icon" aria-hidden="true">cloud_off</span>' +
+          '<h4>Detalle no disponible sin conexión</h4><p>Las filas de este registro están en el servidor. Se verán al recuperar la señal.</p></div>';
+      else if (lista) lista.innerHTML = hijos.length ? this.tablaHijos(modulo, hijos) :
         '<div class="ds-empty" role="status">' +
           '<span class="material-symbols-outlined ds-empty-icon" aria-hidden="true">list_alt</span>' +
           '<h4>Sin detalle registrado</h4><p>' + esc(V.Hijos.vacioDetalle || 'Este registro no tiene filas de detalle.') + '</p></div>';

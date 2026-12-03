@@ -44,6 +44,24 @@ var SUBCONFIG_08_PETAR = {
       { name: "Observacion", label: "Observación",         type: "text", fullWidth: true, colSpan: "md:col-span-2" }
     ],
 
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "riesgos", titulo: "Permisos PETAR", sub: "Trabajo de alto riesgo", icono: "assignment_turned_in", acento: "orange", orden: 70 },
+    Busqueda: "Buscar por tipo de trabajo, área, empresa...",
+    // Vivos = los que aún pueden vencer (ESTADOS_VIVOS del gancho lee esto).
+    // Vencido = de un día anterior, o de hoy con la hora de fin ya pasada:
+    // la misma condición que el KPI «Vencidos sin cerrar».
+    Flujo: {
+      estado: "Estado", abiertos: ["Solicitado", "Aprobado", "En ejecución"],
+      vencido: { $o: [ { Fecha: { lt: "@hoy" } },
+                       { Fecha: { eq: "@hoy" }, Hora_Fin: { lt: "@hora" } } ] }
+    },
+    Responsables: ["Ejecutante_DNI", "Supervisor_DNI", "Aprobado_Por"],
+
     // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
     // PERMISOS.matriz() le concede todo por jerarquía.
     // alcance: todos | responsable | propios  →  qué registros ve el rol
@@ -287,8 +305,9 @@ MOTOR_HOOKS["08_PETAR"] = {
     }
   },
   // Estados en los que un permiso sigue "vivo": los que vigencia() no descarta
-  // de entrada. Cerrado, Rechazado y Anulado ya no vencen.
-  ESTADOS_VIVOS: ["Solicitado", "Aprobado", "En ejecución"],
+  // de entrada. Cerrado, Rechazado y Anulado ya no vencen. Es Config_Modular.Flujo:
+  // el menú lateral cuenta pendientes y vencidos con la misma lista.
+  ESTADOS_VIVOS: SUBCONFIG_08_PETAR.Config_Modular.Flujo.abiertos,
 
   resumen: function () {
     const vivos = this.ESTADOS_VIVOS;
@@ -299,13 +318,12 @@ MOTOR_HOOKS["08_PETAR"] = {
         cond: { Estado: { in: vivos }, Fecha: { eq: "@hoy" },
                 Hora_Inicio: { lte: "@hora" }, Hora_Fin: { gte: "@hora" } } },
       { tono: "warn", etiqueta: "Por aprobar", cond: { Estado: { eq: "Solicitado" } } },
-      // Vencido = de un dia anterior, O de hoy con la hora de fin ya pasada.
-      // Esas dos alternativas son el motivo de que el lenguaje admita "$o":
-      // con una sola condicion habria que elegir cual de los dos casos contar.
+      // Vencido = de un dia anterior, O de hoy con la hora de fin ya pasada
+      // (Flujo.vencido). Esas dos alternativas son el motivo de que el
+      // lenguaje admita "$o": con una sola condicion habria que elegir cual
+      // de los dos casos contar.
       { tono: "bad", etiqueta: "Vencidos sin cerrar",
-        cond: { Estado: { in: vivos },
-                $o: [ { Fecha: { lt: "@hoy" } },
-                      { Fecha: { eq: "@hoy" }, Hora_Fin: { lt: "@hora" } } ] } },
+        cond: Object.assign({ Estado: { in: vivos } }, SUBCONFIG_08_PETAR.Config_Modular.Flujo.vencido) },
       { tono: "mute", etiqueta: "Cerrados", cond: { Estado: { eq: "Cerrado" } } }
     ]);
   },

@@ -1719,7 +1719,7 @@ window.google = {
                 }
                 return;
             }
-            if (action === "read_all" || action === "read" || action === "READ_DB" || action === "read_db") {
+            if (action === "read_all" || action === "read" || action === "READ_DB" || action === "read_db" || action === "QUERY_DB") {
                 for (let i = 1; i <= 30; i++) {
                     if (module === "01_Usuarios") {
                         payload.push({
@@ -1971,6 +1971,16 @@ window.google = {
                 return;
             }
 
+            // QUERY_DB: una página de los mismos datos (la usan los REF y los
+            // Resumen). Sin filtros: el simulado solo reparte página y total.
+            if (action === "QUERY_DB") {
+                const desde = Math.max(0, parseInt(req.desde, 10) || 0), tam = Math.max(1, parseInt(req.pageSize, 10) || 50);
+                const pagina = payload.slice(desde, desde + tam);
+                setTimeout(() => successCb(JSON.stringify({ status: "OK", payload: pagina, total: payload.length, desde: desde,
+                                                             hayMas: desde + pagina.length < payload.length })), 300);
+                return;
+            }
+
             setTimeout(() => {
                 successCb(JSON.stringify({status: "OK", payload: payload, msg: "Mock Success"}));
             }, 500);
@@ -2036,60 +2046,17 @@ window.google = {
         <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dashboard</span>
         <span class="flex-1">Panel Principal</span>
       </button>
-      <button type="button" data-modulo="03_Inspecciones" onclick="toggleNavDrawer(); showView('03_Inspecciones')" class="drawer-nav-link w-full text-left" id="dnav-03">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">assignment</span>
-        <span class="flex-1">Inspecciones</span>
-        <span class="text-[9px] font-black bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-03"></span>
-      </button>
-      <button type="button" data-modulo="05_Incidentes" onclick="toggleNavDrawer(); showView('05_Incidentes')" class="drawer-nav-link w-full text-left" id="dnav-05">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">personal_injury</span>
-        <span class="flex-1">Incidentes</span>
-        <span class="text-[9px] font-black bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-05"></span>
-      </button>
-      <button type="button" data-modulo="06_Capacitaciones" onclick="toggleNavDrawer(); showView('06_Capacitaciones')" class="drawer-nav-link w-full text-left" id="dnav-06">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">school</span>
-        <span class="flex-1">Capacitaciones</span>
-        <span class="text-[9px] font-black bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-06"></span>
-      </button>
-      <button type="button" data-modulo="07_IPERC" onclick="toggleNavDrawer(); showView('07_IPERC')" class="drawer-nav-link w-full text-left" id="dnav-07">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">grid_view</span>
-        <span class="flex-1">Matriz IPERC</span>
-        <span class="text-[9px] font-black bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-07"></span>
-      </button>
+      <!-- Módulos de trabajo: los genera pintarEnlacesDrawer() (App_Routing) desde
+           Config_Modular.Menu de cada subconfig. Los primeros 4 a la vista, el resto
+           detrás de «Ver más módulos». No se escriben a mano. -->
+      <div id="drawer-nav-work"></div>
 
       <button type="button" id="drawer-nav-more" class="drawer-nav-more" onclick="setDrawerNavExpanded(this.getAttribute('aria-expanded') !== 'true')" aria-expanded="false" aria-controls="drawer-nav-extra">
         <span class="material-symbols-outlined text-[17px]" aria-hidden="true">expand_more</span>
         <span data-drawer-more-label>Ver más módulos</span>
       </button>
 
-      <div id="drawer-nav-extra" hidden>
-      <button type="button" data-modulo="08_PETAR" onclick="toggleNavDrawer(); showView('08_PETAR')" class="drawer-nav-link w-full text-left" id="dnav-08">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">assignment_turned_in</span>
-        <span class="flex-1">Permisos (PETAR)</span>
-        <span class="text-[9px] font-black bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-08"></span>
-      </button>
-      <button type="button" data-modulo="09_EPP" onclick="toggleNavDrawer(); showView('09_EPP')" class="drawer-nav-link w-full text-left" id="dnav-09">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">shield</span>
-        <span class="flex-1">Entrega de EPP</span>
-        <span class="text-[9px] font-black bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-09"></span>
-      </button>
-      <button type="button" data-modulo="10_Charlas" onclick="toggleNavDrawer(); showView('10_Charlas')" class="drawer-nav-link w-full text-left" id="dnav-10">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">campaign</span>
-        <span class="flex-1">Charlas 5 Minutos</span>
-        <span class="text-[9px] font-black bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-10"></span>
-      </button>
-      <button type="button" data-modulo="02_Reportes" onclick="toggleNavDrawer(); showView('02_Reportes')" class="drawer-nav-link w-full text-left" id="dnav-02">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">analytics</span>
-        <span class="flex-1">Reportes</span>
-        <span class="text-[9px] font-black bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-02"></span>
-      </button>
-
-      <button type="button" data-modulo="04_Actos_Condiciones" onclick="toggleNavDrawer(); showView('04_Actos_Condiciones')" class="drawer-nav-link w-full text-left" id="dnav-04ac">
-        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">report_problem</span>
-        <span class="flex-1">Actos y Condiciones</span>
-        <span class="text-[9px] font-black bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full min-w-[18px] text-center hidden" id="dnav-badge-04ac"></span>
-      </button>
-      </div>
+      <div id="drawer-nav-extra" hidden></div>
       </div>
 
       <div class="text-[9px] font-black text-on-surface-variant/50 uppercase tracking-[0.12em] px-2 pt-3 pb-1.5">Configuración y administración</div>
@@ -2392,6 +2359,8 @@ var SUBCONFIG_01_USUARIOS = {
     CHILD_TABLE: "", 
     RELATIONAL_KEY: "DNI",
     Relational_Fields: [],    // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
+    Busqueda: "Buscar por nombre, DNI...",
+
     // PERMISOS.matriz() le concede todo por jerarquía.
     // alcance: todos | responsable | propios  →  qué registros ve el rol
     AdminRole:       { canCreate: true , canRead: true , canUpdate: true , canDelete: true , alcance: "todos" },
@@ -3877,13 +3846,15 @@ function loadResumen_01_Usuarios() {
       const visibles = (typeof PERMISOS !== 'undefined')
         ? PERMISOS.filtrarDatos('01_Usuarios', filas) : filas;
       window._usrData = visibles;
-      localStorage.setItem('refdata_01_Usuarios', JSON.stringify(visibles));
+      // Copia sin conexión en MOTOR_CACHE (IndexedDB; en localStorage solo un
+      // resumen recortado). Escribir el padrón entero en localStorage llenaba
+      // la cuota y el error rompía el resto de copias del dispositivo.
+      if (typeof MOTOR_CACHE !== 'undefined') MOTOR_CACHE.guardar('01_Usuarios', visibles, true);
       usrRenderTabla(visibles);
-      if (typeof refreshDrawerStats === 'function') setTimeout(refreshDrawerStats, 80);
     })
-    .catch(() => {
+    .catch(async () => {
       let cache = [];
-      try { cache = JSON.parse(localStorage.getItem('refdata_01_Usuarios')) || []; } catch (e) {}
+      try { cache = (typeof MOTOR_CACHE !== 'undefined' ? await MOTOR_CACHE.leer('01_Usuarios') : []) || []; } catch (e) {}
       window._usrData = cache;
       if (cache.length) {
         usrRenderTabla(cache);
@@ -4789,6 +4760,16 @@ var SUBCONFIG_02_REPORTES = {
     Relational_Fields: [
       { name: "Observacion", label: "Nota de Detalle", type: "text", colSpan: "md:col-span-12" }
     ],
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "gestion", titulo: "Reportes", sub: "Análisis e indicadores", icono: "insert_chart", acento: "indigo", orden: 90 },
+    Busqueda: "Buscar reportes...",
+    Responsables: [],
+
     // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
     // PERMISOS.matriz() le concede todo por jerarquía.
     // alcance: todos | responsable | propios  →  qué registros ve el rol
@@ -4930,6 +4911,17 @@ var SUBCONFIG_03_INSPECCIONES = {
       { name: "Riesgo", label: "Nivel Riesgo", type: "text", colSpan: "md:col-span-3" },
       { name: "Recomendacion", label: "Acción Sugerida", type: "text", colSpan: "md:col-span-3" }
     ],
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "campo", titulo: "Inspecciones", sub: "Gestión en campo", icono: "fact_check", acento: "blue", orden: 10 },
+    Busqueda: "Buscar en Inspecciones...",
+    Flujo: { estado: "Estado_Actual", abiertos: ["Pendiente", "En Proceso"], plazo: "Plazo" },
+    Responsables: ["Auditor_DNI"],
+
     // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
     // PERMISOS.matriz() le concede todo por jerarquía.
     // alcance: todos | responsable | propios  →  qué registros ve el rol
@@ -6055,6 +6047,18 @@ var SUBCONFIG_04_ACTOS_CONDICIONES = {
     CHILD_TABLE:            "",
     RELATIONAL_KEY:         "UUID",
     Relational_Fields:      [],
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "campo", titulo: "Actos y condiciones", sub: "Sub-estándar", icono: "report_problem", acento: "amber", orden: 20 },
+    Busqueda: "Buscar por reportante, área, tipo...",
+    // Abierto = distinto de Cerrado, igual que su KPI «Riesgo alto abierto»
+    Flujo: { estado: "Estado", abiertos: ["Pendiente", "En Revisión", "Aprobado", "Rechazado"] },
+    Responsables: ["Reportado_Por", "Moderado_Por"],
+
     // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
     // PERMISOS.matriz() le concede todo por jerarquía.
     // alcance: todos | responsable | propios  →  qué registros ve el rol
@@ -6240,6 +6244,17 @@ var SUBCONFIG_05_INCIDENTES = {
       { name: "Estado_Accion",label: "Estado",            type: "text", colSpan: "md:col-span-2" }
     ],
 
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "campo", titulo: "Incidentes", sub: "Registro y seguimiento", icono: "personal_injury", acento: "red", orden: 30 },
+    Busqueda: "Buscar por afectado, área, tipo...",
+    Flujo: { estado: "Estado", abiertos: ["Reportado", "En investigación", "Con acciones abiertas"] },
+    Responsables: ["Trabajador_DNI", "Reportado_Por"],
+
     // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
     // PERMISOS.matriz() le concede todo por jerarquía.
     // alcance: todos | responsable | propios  →  qué registros ve el rol
@@ -6396,6 +6411,11 @@ var SUBCONFIG_05_INCIDENTES = {
 window.MOTOR_HOOKS = window.MOTOR_HOOKS || {};
 
 MOTOR_HOOKS["05_Incidentes"] = {
+  // Formato propio (Flash Report): la industria espera un banner de severidad
+  // y un orden de secciones específico, no la grilla genérica del informe.
+  pdf: function (modulo, ajustes) {
+    return PDF_TEMPLATE.plantillaFlashReport(modulo, ajustes);
+  },
   resumen: function () {
     MOTOR_RENDER.kpis("05_Incidentes", [
       { tono: "mute", etiqueta: "Este mes",
@@ -6484,6 +6504,17 @@ var SUBCONFIG_06_CAPACITACIONES = {
       { name: "Nota",      label: "Nota",      type: "number", min: 0, max: 20, step: 0.1, colSpan: "md:col-span-2" },
       { name: "Resultado", label: "Resultado", type: "text", colSpan: "md:col-span-2" }
     ],
+
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "riesgos", titulo: "Capacitaciones", sub: "Formación y asistencia", icono: "school", acento: "green", orden: 80 },
+    Busqueda: "Buscar por nombre, tema, instructor...",
+    Flujo: { estado: "Estado", abiertos: ["Programada"], plazo: "Fecha_Vencimiento" },
+    Responsables: [],
 
     // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
     // PERMISOS.matriz() le concede todo por jerarquía.
@@ -6743,6 +6774,17 @@ var SUBCONFIG_07_IPERC = {
       { name: "Controles",   label: "Controles a aplicar", type: "text", fullWidth: true, colSpan: "md:col-span-11",
         placeholder: "Medidas concretas, no genéricas" }
     ],
+
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "riesgos", titulo: "Matriz IPERC", sub: "Riesgos y controles", icono: "grid_view", acento: "violet", orden: 60 },
+    Busqueda: "Buscar por proceso, área, tarea...",
+    Flujo: { estado: "Estado", abiertos: ["Borrador", "En revisión", "Requiere actualización"] },
+    Responsables: ["Elaborado_Por", "Revisado_Por"],
 
     // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
     // PERMISOS.matriz() le concede todo por jerarquía.
@@ -7026,6 +7068,24 @@ var SUBCONFIG_08_PETAR = {
       { name: "Observacion", label: "Observación",         type: "text", fullWidth: true, colSpan: "md:col-span-2" }
     ],
 
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "riesgos", titulo: "Permisos PETAR", sub: "Trabajo de alto riesgo", icono: "assignment_turned_in", acento: "orange", orden: 70 },
+    Busqueda: "Buscar por tipo de trabajo, área, empresa...",
+    // Vivos = los que aún pueden vencer (ESTADOS_VIVOS del gancho lee esto).
+    // Vencido = de un día anterior, o de hoy con la hora de fin ya pasada:
+    // la misma condición que el KPI «Vencidos sin cerrar».
+    Flujo: {
+      estado: "Estado", abiertos: ["Solicitado", "Aprobado", "En ejecución"],
+      vencido: { $o: [ { Fecha: { lt: "@hoy" } },
+                       { Fecha: { eq: "@hoy" }, Hora_Fin: { lt: "@hora" } } ] }
+    },
+    Responsables: ["Ejecutante_DNI", "Supervisor_DNI", "Aprobado_Por"],
+
     // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
     // PERMISOS.matriz() le concede todo por jerarquía.
     // alcance: todos | responsable | propios  →  qué registros ve el rol
@@ -7269,8 +7329,9 @@ MOTOR_HOOKS["08_PETAR"] = {
     }
   },
   // Estados en los que un permiso sigue "vivo": los que vigencia() no descarta
-  // de entrada. Cerrado, Rechazado y Anulado ya no vencen.
-  ESTADOS_VIVOS: ["Solicitado", "Aprobado", "En ejecución"],
+  // de entrada. Cerrado, Rechazado y Anulado ya no vencen. Es Config_Modular.Flujo:
+  // el menú lateral cuenta pendientes y vencidos con la misma lista.
+  ESTADOS_VIVOS: SUBCONFIG_08_PETAR.Config_Modular.Flujo.abiertos,
 
   resumen: function () {
     const vivos = this.ESTADOS_VIVOS;
@@ -7281,13 +7342,12 @@ MOTOR_HOOKS["08_PETAR"] = {
         cond: { Estado: { in: vivos }, Fecha: { eq: "@hoy" },
                 Hora_Inicio: { lte: "@hora" }, Hora_Fin: { gte: "@hora" } } },
       { tono: "warn", etiqueta: "Por aprobar", cond: { Estado: { eq: "Solicitado" } } },
-      // Vencido = de un dia anterior, O de hoy con la hora de fin ya pasada.
-      // Esas dos alternativas son el motivo de que el lenguaje admita "$o":
-      // con una sola condicion habria que elegir cual de los dos casos contar.
+      // Vencido = de un dia anterior, O de hoy con la hora de fin ya pasada
+      // (Flujo.vencido). Esas dos alternativas son el motivo de que el
+      // lenguaje admita "$o": con una sola condicion habria que elegir cual
+      // de los dos casos contar.
       { tono: "bad", etiqueta: "Vencidos sin cerrar",
-        cond: { Estado: { in: vivos },
-                $o: [ { Fecha: { lt: "@hoy" } },
-                      { Fecha: { eq: "@hoy" }, Hora_Fin: { lt: "@hora" } } ] } },
+        cond: Object.assign({ Estado: { in: vivos } }, SUBCONFIG_08_PETAR.Config_Modular.Flujo.vencido) },
       { tono: "mute", etiqueta: "Cerrados", cond: { Estado: { eq: "Cerrado" } } }
     ]);
   },
@@ -7400,6 +7460,17 @@ var SUBCONFIG_09_EPP = {
         ] },
       { name: "Fecha_Reposicion", label: "Reponer el", type: "display", colSpan: "md:col-span-2" }
     ],
+
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "campo", titulo: "Entrega de EPP", sub: "Equipos de protección", icono: "shield", acento: "cyan", orden: 50 },
+    Busqueda: "Buscar por trabajador, área, equipo...",
+    Flujo: { estado: "Estado", abiertos: ["Pendiente de firma", "Devuelto"] },
+    Responsables: ["Trabajador_DNI", "Entregado_Por"],
 
     // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
     // PERMISOS.matriz() le concede todo por jerarquía.
@@ -7622,6 +7693,17 @@ var SUBCONFIG_10_CHARLAS = {
       { name: "Nombre",    label: "Nombre", type: "text", fullWidth: true, colSpan: "md:col-span-6" },
       { name: "Area_Asis", label: "Área",   type: "text", colSpan: "md:col-span-2" }
     ],
+
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "campo", titulo: "Charlas 5 minutos", sub: "Comunicación diaria", icono: "campaign", acento: "pink", orden: 40 },
+    Busqueda: "Buscar por tema, área, expositor...",
+    Flujo: { estado: "Estado", abiertos: ["Programada", "No realizada"] },
+    Responsables: ["Expositor_DNI"],
 
     // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
     // PERMISOS.matriz() le concede todo por jerarquía.
@@ -7946,6 +8028,16 @@ var SUBCONFIG_11_WEBS = {
     CHILD_TABLE: "",
     RELATIONAL_KEY: "UUID",
     Relational_Fields: [],
+
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "otros", titulo: "Sitios web", sub: "Normativa y enlaces útiles", icono: "language", acento: "slate", orden: 100 },
+    Busqueda: "Buscar por título o clasificación...",
+    Responsables: [],
 
     // Catálogo compartido, no datos personales: todos ven todo, solo el
     // Admin lo mantiene.
@@ -8392,6 +8484,24 @@ const AppState = {
   },
 
   /**
+   * Sesión CADUCADA (no revocada): se bloquea en vez de borrarla. Hay que
+   * volver a escribir la contraseña, pero el dispositivo conserva lo que
+   * necesita para que eso funcione SIN señal: la credencial de reingreso
+   * offline (PBKDF2), los datos de la cuenta, los borradores y los informes
+   * pendientes. Antes se hacía localStorage.clear(): un turno de 12 h dentro
+   * de mina pasaba las 8 h de sesión y el trabajador quedaba fuera de la app
+   * hasta tener red. Mientras está bloqueada no se sincroniza nada
+   * (sesionListaParaSync) y solo se ve el Login. La revocación (CESADO,
+   * FORCE_LOGOUT) y el cierre voluntario siguen usando clearSession().
+   */
+  bloquearSesion: function() {
+    localStorage.setItem('pwa_sesion_bloqueada', '1');
+  },
+  sesionBloqueada: function() {
+    return localStorage.getItem('pwa_sesion_bloqueada') === '1';
+  },
+
+  /**
    * @param {boolean} borrarDatosLocales  true solo en un cierre de sesión
    *   VOLUNTARIO ya confirmado: borra también la cola offline. Al expirar la
    *   sesión o revocarse el acceso NO se borra, para no perder registros de
@@ -8694,6 +8804,19 @@ const FILTRO_LOCAL = {
 // El backend aplica las mismas reglas de rol que el RLS de Supabase, guarda
 // los archivos en Drive (DATA/<módulo>/<fecha>) y los entrega como dataURL
 // solo a quien puede ver el registro: los archivos nunca se hacen públicos.
+/**
+ * Error de leerHijos() cuando no se pudo leer el detalle (sin red, sesión
+ * caducada, servidor caído). Quien lo recibe NO debe tratarlo como «cero
+ * filas»: la Edición bloquea el guardado y el PDF no se archiva incompleto.
+ */
+function detalleNoLeido_(r) {
+  const e = new Error('No se pudo cargar el detalle del registro' +
+    ((r && r.msg) ? ': ' + r.msg : '') + '.');
+  e.detalleNoLeido = true;
+  e.transitorio = !r || r.transitorio !== false;
+  return e;
+}
+
 const AppsScriptProvider = {
   nombre: 'appscript',
   etiqueta: 'Google Sheets + Drive (Apps Script)',
@@ -8798,10 +8921,38 @@ const AppsScriptProvider = {
     if (!r || r.status !== 'OK' || !Array.isArray(r.valores)) return r || { status: 'ERROR', msg: 'Respuesta vacía.' };
     return { status: 'OK', valores: r.valores };
   },
+
+  /**
+   * Los lotes de VARIOS modulos en una sola peticion (AGG_MULTI): una
+   * ejecucion de Apps Script en vez de una por modulo.
+   * null = el servidor es un Code.gs anterior que no conoce la accion; la
+   * fachada reparte entonces en un aggregateBatch por modulo. Hace falta
+   * porque la app se actualiza por OTA/Vercel y Code.gs se pega a mano:
+   * durante un tiempo conviven versiones distintas.
+   */
+  async agregadoMulti(pedido) {
+    const modulos = {};
+    Object.keys(pedido || {}).forEach(id => {
+      modulos[id] = (pedido[id] || []).map(c => ({
+        metrica: c.metrica || 'count', campo: c.campo || '', cond: c.cond || {}
+      }));
+    });
+    const r = await this._call({ action: 'AGG_MULTI', modulos });
+    if (r && r.status === 'ERROR' && /no reconocida/i.test(String(r.msg || ''))) return null;
+    // Un OK sin porModulo tampoco es esta acción (un intermediario o un
+    // simulador que responde OK a todo): se reparte por módulo.
+    if (r && r.status === 'OK' && !r.porModulo) return null;
+    if (!r || r.status !== 'OK') return r || { status: 'ERROR', msg: 'Respuesta vacía.' };
+    return { status: 'OK', porModulo: r.porModulo };
+  },
   async leerHijos(module, parentUuid) {
     if (!parentUuid) return [];
     const r = await this._call({ action: 'READ_CHILDREN', moduleName: module, parentUuid });
-    return (r && r.status === 'OK' && Array.isArray(r.payload)) ? r.payload : [];
+    // «No hay filas» y «no se pudo preguntar» NO son lo mismo: devolver []
+    // sin red hacía que editar un registro y guardarlo BORRARA su detalle en
+    // el servidor. Si la lectura falla, se lanza (ver detalleNoLeido_).
+    if (!r || r.status !== 'OK') throw detalleNoLeido_(r);
+    return Array.isArray(r.payload) ? r.payload : [];
   },
 
   // ── Escritura ──
@@ -10066,7 +10217,7 @@ const SupabaseProvider = {
     const childTable = this._childTable(modulo);
     if (!childTable || !parentUuid) return [];
     const r = await this._fetch(`/${childTable}?parent_uuid=eq.${encodeURIComponent(parentUuid)}&select=*`);
-    if (r.status !== 'OK') return [];
+    if (!r || r.status !== 'OK') throw detalleNoLeido_(r);   // nunca [] por un fallo: ver AppsScriptProvider
     return (r._raw || []).map(f => this._hijoAFrontend(modulo, f));
   },
 
@@ -10297,6 +10448,30 @@ const DataService = {
   aggregateBatch: (module, consultas) => DataService.provider.agregadoLote
     ? DataService.provider.agregadoLote(module, consultas)
     : Promise.resolve({ status: 'ERROR', msg: 'Agregados no disponibles con este proveedor.' }),
+  /**
+   * Los agregados de VARIOS modulos de una vez (el Resumen de trabajo del
+   * menu lateral). Mismo contrato en los dos proveedores:
+   * @param {Object<string, Array<{metrica?:string, campo?:string, cond?:Object}>>} pedido
+   * @returns {Promise<{status:string, porModulo?:Object<string,{status:string, valores?:Array, msg?:string}>, msg?:string}>}
+   *   Un modulo que falle trae su propio status de error; los demas siguen.
+   * Apps Script lo resuelve en UNA peticion (AGG_MULTI). Supabase reparte en
+   * un aggregateBatch por modulo: cada conteo usa un indice y sale casi
+   * gratis; si algun dia hace falta, una RPC no cambia este contrato.
+   */
+  async aggregateMulti(pedido) {
+    const ids = Object.keys(pedido || {});
+    if (!ids.length) return { status: 'OK', porModulo: {} };
+    const p = DataService.provider;
+    if (p.agregadoMulti) {
+      const r = await p.agregadoMulti(pedido);
+      if (r) return r;
+    }
+    const res = await Promise.all(ids.map(id => DataService.aggregateBatch(id, pedido[id])
+      .catch(e => ({ status: 'ERROR', msg: (e && e.message) || String(e) }))));
+    const porModulo = {};
+    ids.forEach((id, i) => { porModulo[id] = res[i] || { status: 'ERROR', msg: 'Sin respuesta.' }; });
+    return { status: 'OK', porModulo };
+  },
   create:     (module, data)     => DataService.provider.create(module, data),
   update:     (module, data)     => DataService.provider.update(module, data),
   /**
@@ -10539,9 +10714,15 @@ const PERMISOS = {
 
   /**
    * Módulos de trabajo descubiertos en los subconfigs cargados. Es la fuente
-   * única para la configuración de visibilidad y para las tarjetas del panel:
-   * un módulo nuevo aparece solo en cuanto se registra su subconfig.
-   * @returns {{id:string,titulo:string,icono:string,usadoPor:string[]}[]}
+   * única para la configuración de visibilidad, las tarjetas del panel, el
+   * menú lateral y el Resumen de trabajo: un módulo nuevo aparece en todos
+   * ellos en cuanto se registra su subconfig, sin tocar el núcleo.
+   *
+   * Orden: `Config_Modular.Menu.orden` (los que no lo declaran, al final) y
+   * después el id. Es el orden de uso diario: el panel y el menú lateral lo
+   * comparten.
+   * @returns {{id:string,titulo:string,icono:string,usadoPor:string[],
+   *            menu:{grupo,titulo,sub,icono,acento,orden}, busqueda:string, flujo:object|null}[]}
    */
   modulos: function() {
     if (this._cacheModulos) return this._cacheModulos;
@@ -10551,10 +10732,23 @@ const PERMISOS = {
       const sc = window[k];
       const cm = sc && sc.Config_Modular;
       if (!cm || !cm.NombreInterno || this.esTransversal(cm.NombreInterno)) return;
+      const titulo = cm.Titulo || cm.NombreInterno.replace(/^\d+_/, '').replace(/_/g, ' ');
+      const icono  = cm.Card_Icon || 'widgets';
+      const menu   = (cm.Menu && typeof cm.Menu === 'object') ? cm.Menu : {};
       lista.push({
         id:     cm.NombreInterno,
-        titulo: cm.Titulo || cm.NombreInterno.replace(/^\d+_/, '').replace(/_/g, ' '),
-        icono:  cm.Card_Icon || 'widgets',
+        titulo: titulo,
+        icono:  icono,
+        menu: {
+          grupo:  menu.grupo  || 'otros',
+          titulo: menu.titulo || titulo,
+          sub:    menu.sub    || cm.NombreInterno.replace(/^(\d+)_.*/, 'Módulo $1'),
+          icono:  menu.icono  || icono,
+          acento: menu.acento || 'slate',
+          orden:  (typeof menu.orden === 'number') ? menu.orden : 1000
+        },
+        busqueda: cm.Busqueda || '',
+        flujo:    (cm.Flujo && cm.Flujo.estado && Array.isArray(cm.Flujo.abiertos)) ? cm.Flujo : null,
         _vars:  sc.Variables || {}
       });
     });
@@ -10564,7 +10758,7 @@ const PERMISOS = {
         o._vars[v] && o._vars[v].relationalDataOrigin === m.id)).map(o => o.titulo);
     });
     lista.forEach(m => { delete m._vars; });
-    lista.sort((a, b) => a.id.localeCompare(b.id));
+    lista.sort((a, b) => (a.menu.orden - b.menu.orden) || a.id.localeCompare(b.id));
     if (lista.length) this._cacheModulos = lista;
     return lista;
   },
@@ -10692,12 +10886,32 @@ const PERMISOS = {
 
     const dni    = this.dni();
     const nombre = String((typeof AppState !== 'undefined' && AppState.User) ? (AppState.User.Nombre || '') : '');
+    const declarados = this.responsables(modulo);
 
     return filas.filter(f => {
       if (this._coincide(f, this.CAMPOS_PROPIEDAD, dni, nombre)) return true;
+      // Con `Responsables` declarado, la MISMA regla que el servidor
+      // (puedeLeer_ en Code.gs, RLS en Postgres): lo propio o donde figura,
+      // en cualquier alcance que no sea 'todos'. Si el navegador usara otra
+      // lista, ocultaría filas que el servidor sí mandó y el pie diría
+      // "50 de 3 480" mostrando menos.
+      if (declarados) return this._coincide(f, declarados, dni, '');
       if (alcance === 'responsable' && this._coincide(f, this.CAMPOS_RESPONSABLE, dni, nombre)) return true;
       return false;
     });
+  },
+
+  /**
+   * Campos con el DNI de quien también debe ver el registro (afectado,
+   * aprobador, supervisor asignado…), declarados en
+   * `Config_Modular.Responsables`. Es la misma lista que usan los
+   * generadores del backend. null = el módulo no la declara (se usa la
+   * lista genérica CAMPOS_RESPONSABLE).
+   */
+  responsables: function(modulo) {
+    const sc = this._subconfig(modulo);
+    const r = sc && sc.Config_Modular && sc.Config_Modular.Responsables;
+    return Array.isArray(r) ? r : null;
   },
 
   /** Texto que explica al usuario por qué ve menos registros de los que espera */
@@ -11101,82 +11315,120 @@ const PWA_SKILLS = {
    * @param {string} originModule - Módulo de donde extraer (ej: '01_Usuarios')
    * @param {string} columnLabel - Columna para mostrar (ej: 'Nombre_Completo')
    * @param {string} columnValue - Columna para guardar (ej: 'DNI')
+   * @param {{column:string, value:string}} [sliceConfig] - solo las filas con column = value
+   *
+   * Pide UNA página de hasta REF_LIMITE filas. Si el origen cabe entero, la
+   * lista está completa; si no, el buscador del desplegable pregunta al
+   * servidor al escribir (SKILL 28, `_sbRemoto`). Antes se descargaba la tabla
+   * de origen entera en cada formulario.
+   *
+   * La copia (solo valor y etiqueta) vive en MOTOR_CACHE.guardarRef, nunca en
+   * localStorage. Caduca a los REF_TTL: un usuario nuevo o un cambio de rol
+   * aparecen solos. Una copia vencida se sirve al instante (sirve sin
+   * conexión) y se renueva por detrás.
    */
+  REF_LIMITE: 500,
+  REF_TTL: 10 * 60 * 1000,
+
   loadRelationalOptions: async function(selectId, originModule, columnLabel, columnValue, sliceConfig) {
     const select = document.getElementById(selectId);
     if (!select) return;
 
     select.innerHTML = '<option value="">Cargando...</option>';
+    const slice = (sliceConfig && sliceConfig.column && sliceConfig.value) ? sliceConfig : null;
+    const clave = [originModule, columnValue, columnLabel, slice ? slice.column + '=' + slice.value : ''].join('|');
+    const cache = (typeof MOTOR_CACHE !== 'undefined') ? MOTOR_CACHE : null;
+    const traer = () => this._traerRef(originModule, columnLabel, columnValue, slice);
 
     try {
-      const cacheKey = `refdata_${originModule}`;
-      const stampKey = `${cacheKey}_t`;
-      const TTL = 10 * 60 * 1000;   // 10 minutos
-
-      let data = null;
-      const cached = localStorage.getItem(cacheKey);
-      if (cached) { try { data = JSON.parse(cached); } catch(e) {} }
-
-      // El caché tenía vida infinita: un usuario nuevo (o un cambio de rol)
-      // no aparecía NUNCA en los desplegables hasta limpiar el navegador.
-      // Ahora caduca; y si está vigente se sirve al instante y se refresca
-      // por detrás, para no hacer esperar al usuario.
-      const sello  = parseInt(localStorage.getItem(stampKey) || '0', 10);
-      const vigente = data && data.length && (Date.now() - sello) < TTL;
-
-      const traer = () => DataService.read(originModule)
-        .then(res => {
-          if (res && res.status === 'OK' && Array.isArray(res.payload)) {
-            localStorage.setItem(cacheKey, JSON.stringify(res.payload));
-            localStorage.setItem(stampKey, String(Date.now()));
-            return res.payload;
-          }
-          return null;
-        })
-        .catch(() => null);
-
-      if (vigente) {
-        traer().then(frescos => {
-          // Solo se repinta si la lista cambió y el select sigue en pantalla
-          if (frescos && document.body.contains(select) &&
-              JSON.stringify(frescos) !== JSON.stringify(data)) {
-            const elegido = select.value;
-            this.loadRelationalOptions(selectId, originModule, columnLabel, columnValue, sliceConfig)
-                .then(() => { if (elegido) select.value = elegido; });
-          }
-        });
+      let copia = cache ? await cache.leerRef(clave) : null;
+      if (copia) {
+        if (Date.now() - (copia.fecha || 0) >= this.REF_TTL) {
+          const anterior = copia;
+          traer().then(fresca => {
+            if (!fresca) return;
+            if (cache) cache.guardarRef(clave, fresca);
+            // Solo se repinta si la lista cambió y el select sigue en pantalla
+            if (document.body.contains(select) &&
+                JSON.stringify(fresca.opciones) !== JSON.stringify(anterior.opciones)) {
+              const elegido = select.value;
+              this._pintarRef(select, fresca, originModule, columnLabel, columnValue, slice);
+              if (elegido) this._conservarValorRef(select, elegido);
+            }
+          });
+        }
       } else {
-        const frescos = await traer();
-        if (frescos) data = frescos;
+        copia = await traer();
+        if (copia && cache) cache.guardarRef(clave, copia);
+        // Sin red y sin copia propia: la última copia sin conexión del módulo
+        // de origen (la de su Resumen), por incompleta que sea.
+        if (!copia && cache) {
+          const filas = await cache.leer(originModule).catch(() => []);
+          if (filas && filas.length) {
+            copia = { opciones: this._proyectarRef(filas, columnLabel, columnValue, slice), completa: true, fecha: 0 };
+          }
+        }
       }
 
-      if (!data || data.length === 0) {
+      if (!copia || !copia.opciones.length) {
         select.innerHTML = '<option value="">Sin datos disponibles</option>';
         return;
       }
-
-      let filteredData = data;
-      if (sliceConfig && sliceConfig.column && sliceConfig.value) {
-        filteredData = data.filter(row =>
-          String(row[sliceConfig.column]).toLowerCase() === String(sliceConfig.value).toLowerCase()
-        );
-      }
-
-      // Lista de otro módulo: siempre con buscador, por pocas opciones que
-      // tenga hoy (ver «SKILL 28» al final de este archivo).
-      select.setAttribute('data-buscador', '');
-      select.innerHTML = '<option value="">Seleccione...</option>';
-      filteredData.forEach(row => {
-        const opt = document.createElement('option');
-        opt.value = row[columnValue] || '';
-        opt.textContent = row[columnLabel] || row[columnValue] || '';
-        select.appendChild(opt);
-      });
-
+      this._pintarRef(select, copia, originModule, columnLabel, columnValue, slice);
     } catch (err) {
       console.error(`Error cargando opciones relacionales para ${selectId}:`, err);
       select.innerHTML = '<option value="">Error al cargar</option>';
     }
+  },
+
+  /** Una página del origen → { opciones, completa, fecha }. null si no hubo respuesta. */
+  _traerRef: async function(origen, etiqueta, valor, slice) {
+    let res;
+    try { res = await DataService.query(origen, { limite: this.REF_LIMITE, desde: 0 }); }
+    catch (e) { return null; }
+    if (!res || res.status !== 'OK' || !Array.isArray(res.payload)) return null;
+    const total = (typeof res.total === 'number') ? res.total : res.payload.length;
+    return { opciones: this._proyectarRef(res.payload, etiqueta, valor, slice),
+             completa: res.payload.length >= total, fecha: Date.now() };
+  },
+
+  /** Filas → [{ v, e }]: solo lo que el desplegable necesita. */
+  _proyectarRef: function(filas, etiqueta, valor, slice) {
+    const vistos = {};
+    return (filas || []).filter(row => row && (!slice ||
+      String(row[slice.column]).toLowerCase() === String(slice.value).toLowerCase()))
+      .map(row => ({ v: String(row[valor] == null ? '' : row[valor]), e: String(row[etiqueta] || row[valor] || '') }))
+      .filter(o => o.v !== '' && !vistos[o.v] && (vistos[o.v] = true));
+  },
+
+  _pintarRef: function(select, copia, origen, etiqueta, valor, slice) {
+    // Lista de otro módulo: siempre con buscador, por pocas opciones que
+    // tenga hoy (ver «SKILL 28» al final de este archivo).
+    select.setAttribute('data-buscador', '');
+    select.innerHTML = '<option value="">Seleccione...</option>';
+    copia.opciones.forEach(o => {
+      const opt = document.createElement('option');
+      opt.value = o.v;
+      opt.textContent = o.e;
+      select.appendChild(opt);
+    });
+    // Origen más grande que una página: el buscador consulta al servidor.
+    select._sbRemoto = copia.completa ? null : (texto) =>
+      DataService.query(origen, { busqueda: texto, limite: 30, desde: 0 })
+        .then(r => (r && r.status === 'OK') ? this._proyectarRef(r.payload, etiqueta, valor, slice) : [])
+        .catch(() => []);
+  },
+
+  /** Deja elegido `valor` aunque no venga en la lista (se añade como opción). */
+  _conservarValorRef: function(select, valor, etiqueta) {
+    if (!valor) return;
+    if (!Array.from(select.options).some(o => o.value === String(valor))) {
+      const opt = document.createElement('option');
+      opt.value = String(valor);
+      opt.textContent = etiqueta || String(valor);
+      select.appendChild(opt);
+    }
+    select.value = String(valor);
   },
 
   // -----------------------------------------------------------------------
@@ -12844,6 +13096,37 @@ const PWA_SKILLS = {
 
     var act = -1;   // opción resaltada dentro de lo pintado
 
+    // Origen REF más grande que una página: la lista trae solo una parte y
+    // lo que falta se pregunta al servidor al escribir. sel._sbRemoto lo pone
+    // loadRelationalOptions; devuelve [{ v, e }]. Las coincidencias entran
+    // como <option> del select real, así que elegirlas es igual que siempre.
+    var buscando = false, temporizador = null, ultima = '';
+    function buscarRemoto(q) {
+      if (typeof sel._sbRemoto !== 'function') return;
+      var t = String(q || '').trim();
+      clearTimeout(temporizador);
+      if (t.length < 2 || norm(t) === ultima) { buscando = false; return; }
+      buscando = true;
+      temporizador = setTimeout(function () {
+        ultima = norm(t);
+        Promise.resolve(sel._sbRemoto(t)).then(function (ops) {
+          var hay = {};
+          Array.prototype.forEach.call(sel.options, function (o) { hay[o.value] = true; });
+          (ops || []).forEach(function (o) {
+            if (!o || o.v == null || o.v === '' || hay[o.v]) return;
+            var op = document.createElement('option');
+            op.value = String(o.v);
+            op.textContent = o.e || String(o.v);
+            sel.appendChild(op);
+            hay[o.v] = true;
+          });
+        }).catch(function () {}).then(function () {
+          buscando = false;
+          if (!lista.hidden && norm(input.value.trim()) === ultima) pintar(input.value);
+        });
+      }, 250);
+    }
+
     function textoActual() {
       var o = sel.options[sel.selectedIndex];
       return (o && o.value !== '') ? o.textContent : '';
@@ -12867,7 +13150,7 @@ const PWA_SKILLS = {
         return !t || norm(o.textContent).indexOf(t) >= 0 || norm(o.value).indexOf(t) >= 0;
       });
       if (!ops.length) {
-        lista.innerHTML = '<li class="sb-vacio">Sin coincidencias</li>';
+        lista.innerHTML = '<li class="sb-vacio">' + (buscando ? 'Buscando…' : 'Sin coincidencias') + '</li>';
         act = -1;
         input.removeAttribute('aria-activedescendant');
         return;
@@ -12909,6 +13192,7 @@ const PWA_SKILLS = {
     input.addEventListener('click', abrir);
     input.addEventListener('input', function () {
       if (lista.hidden) { lista.hidden = false; input.setAttribute('aria-expanded', 'true'); }
+      buscarRemoto(input.value);
       pintar(input.value);
     });
     input.addEventListener('keydown', function (e) {
@@ -13075,10 +13359,14 @@ const PDF_TEMPLATE = {
   plantillaBase: function(modulo) {
     const ajustes = (typeof getAppSettings === 'function') ? getAppSettings() : {};
 
-    // 05_Incidentes tiene un formato propio (Flash Report): la industria
-    // espera un banner de severidad y un orden de secciones específico, no
-    // la grilla genérica de "Datos del registro" que reciben los demás módulos.
-    if (modulo === '05_Incidentes') return this._plantillaFlashReport(modulo, ajustes);
+    // Un módulo con formato propio lo declara en su gancho:
+    //   MOTOR_HOOKS[modulo].pdf(modulo, ajustes) → { version, modulo, pagina, bloques }
+    // (05_Incidentes usa plantillaFlashReport). El núcleo no nombra módulos.
+    const gancho = (typeof window !== 'undefined' && window.MOTOR_HOOKS && window.MOTOR_HOOKS[modulo]) || null;
+    if (gancho && typeof gancho.pdf === 'function') {
+      const propia = gancho.pdf(modulo, ajustes);
+      if (propia && Array.isArray(propia.bloques) && propia.bloques.length) return propia;
+    }
 
     const campos = this.camposDe(modulo);
     const titulo = String(modulo).replace(/^\d+_/, '').replace(/_/g, ' ');
@@ -13124,8 +13412,9 @@ const PDF_TEMPLATE = {
    * notificar un incidente en las primeras horas, antes de cerrar la
    * investigación: banner de severidad al frente, respuesta inmediata y
    * notificación antes que el análisis de causas, plan de acción al final.
+   * La elige el gancho `pdf` de 05_Incidentes.
    */
-  _plantillaFlashReport: function(modulo, ajustes) {
+  plantillaFlashReport: function(modulo, ajustes) {
     const bloques = [
       { id: this._id(), tipo: 'encabezado',
         titulo: 'Reporte Flash de Incidente',
@@ -13656,13 +13945,16 @@ const PDF_TEMPLATE = {
       return Object.assign(base, { registro: ej.registro, hijos: ej.hijos, ejemplo: true });
     }
 
-    let hijos = [];
+    let hijos = [], detalleIncompleto = false;
     if (this.tieneTablaHija(modulo) && typeof DataService !== 'undefined' && DataService.readChildren) {
       // Igual que en Edición y Detalle: la lectura del padre no trae el
       // detalle, así que las filas hijas se piden aparte o la tabla sale vacía.
-      try { hijos = await DataService.readChildren(modulo, uuid); } catch (e) { hijos = []; }
+      // Si no se pudieron leer (sin red), el documento queda marcado como
+      // incompleto: no se archiva ni se envía así (ver detalleIncompleto).
+      try { hijos = await DataService.readChildren(modulo, uuid); } catch (e) { hijos = []; detalleIncompleto = true; }
     }
-    return Object.assign(base, { registro: await this._conMediaResuelta(modulo, registro), hijos: hijos });
+    return Object.assign(base, { registro: await this._conMediaResuelta(modulo, registro), hijos: hijos,
+                                 detalleIncompleto: detalleIncompleto });
   },
 
   _tituloModulo: function(modulo) {
@@ -13692,6 +13984,10 @@ const PDF_TEMPLATE = {
     }
     if (doc.ejemplo && typeof PWA_SKILLS !== 'undefined') {
       PWA_SKILLS.toast('Vista previa del formato con datos de ejemplo.', 'info', 3200);
+    }
+    if (doc.detalleIncompleto && typeof PWA_SKILLS !== 'undefined') {
+      PWA_SKILLS.toast('Sin conexión no se pudo cargar el detalle: este documento sale sin sus filas. ' +
+        'Para descargarlo o enviarlo, vuelve a abrirlo con señal.', 'warning', 6500);
     }
     return this.abrirVisor(doc);
   },
@@ -13795,6 +14091,7 @@ const PDF_TEMPLATE = {
       const doc = (this._visor && this._visor.uuid === String(uuid || ''))
         ? this._visor : await this.prepararDocumento(modulo, uuid);
       if (doc.falta) throw new Error('No se encontró el registro.');
+      if (doc.detalleIncompleto) throw new Error('Sin conexión no se cargó el detalle: descárgalo cuando tengas señal.');
       const blob = await this.pdfBlob(doc);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -13839,6 +14136,8 @@ const PDF_TEMPLATE = {
     // Sin el registro no se archiva nada: un informe vacío con aspecto
     // oficial es peor que la falta de informe.
     if (!doc.registro || doc.falta) return { status: 'ERROR', msg: 'No se pudo leer el registro.', transitorio: true };
+    // Un informe sin sus filas sustituiría al bueno en Drive/Storage: se reintenta con red
+    if (doc.detalleIncompleto) return { status: 'ERROR', msg: 'Sin conexión: no se pudo leer el detalle.', transitorio: true };
 
     let blob;
     try { blob = await this.pdfBlob(doc); }
@@ -13914,6 +14213,10 @@ const PDF_TEMPLATE = {
     if (!this.archivoAutomatico()) return { archivados: 0, pendientes: 0, motivo: 'desactivado' };
     const sesion = (typeof AppState !== 'undefined' && AppState.User) || {};
     if (!sesion.DNI) return { archivados: 0, pendientes: this._pendientes().length, motivo: 'sin-sesion' };
+    // Sesión caducada (bloqueada): se esperan a que vuelva a escribir su contraseña
+    if (typeof AppState.sesionBloqueada === 'function' && AppState.sesionBloqueada()) {
+      return { archivados: 0, pendientes: this._pendientes().length, motivo: 'sin-sesion' };
+    }
     // navigator.onLine no es de fiar dentro del APK (el WebView no lo
     // actualiza): ahí se intenta siempre y el fallo de red es transitorio.
     if (!navigator.onLine && !(typeof enAppInstalada === 'function' && enAppInstalada())) {
@@ -13981,6 +14284,7 @@ const PDF_TEMPLATE = {
       const doc = (this._visor && this._visor.uuid === String(uuid))
         ? this._visor : await this.prepararDocumento(modulo, uuid, titulo);
       if (doc.falta) throw new Error('No se encontró el registro: conéctate y vuelve a abrirlo.');
+      if (doc.detalleIncompleto) throw new Error('Sin conexión no se cargó el detalle: envíalo cuando tengas señal.');
 
       const nombre = this.nombreArchivo(modulo, uuid);
       const encabezado = this._tituloModulo(modulo) + ' · ' + (doc.titulo || uuid);
@@ -14678,8 +14982,8 @@ const CONSENTIMIENTO = {
       const r = await DataService.read('01_Usuarios');
       if (r && r.status === 'OK' && Array.isArray(r.payload)) filas = r.payload;
     } catch (e) { filas = null; }
-    if (!filas) {
-      try { filas = JSON.parse(localStorage.getItem('refdata_01_Usuarios') || 'null'); } catch (e) { filas = null; }
+    if (!filas && typeof MOTOR_CACHE !== 'undefined') {
+      try { filas = await MOTOR_CACHE.leer('01_Usuarios'); } catch (e) { filas = null; }
     }
     if (!Array.isArray(filas)) return null;
     return filas.find(u => String(u.DNI) === String(yo.DNI)) || null;
@@ -14976,7 +15280,8 @@ const CONSENTIMIENTO = {
     // ya quedó puesto en localStorage).
     if (typeof pushToQueue === 'function') await pushToQueue('01_Usuarios', 'SYNC_OFFLINE_QUEUE', fila);
     else await DataService.update('01_Usuarios', fila);
-    localStorage.removeItem('refdata_01_Usuarios');
+    if (typeof MOTOR_CACHE !== 'undefined') MOTOR_CACHE.borrar('01_Usuarios');
+    else localStorage.removeItem('refdata_01_Usuarios');
     if (AppState.User && d.Nombre) AppState.updateSession({ Nombre: d.Nombre, Email: d.Email });
   },
 
@@ -15203,6 +15508,7 @@ const MOTOR_RENDER = {
   _datos: {},        // caché de filas por módulo
   _archivos: {},     // archivos pendientes del formulario abierto
   _refs: {},         // nombre visible elegido en cada campo REF
+  _sinDetalle: {},   // módulo → true si al editar no se pudo leer el detalle (no se deja guardar)
 
   // =======================================================================
   // 1 · LECTURA DEL SUBCONFIG
@@ -16023,6 +16329,15 @@ const MOTOR_RENDER = {
           const el = root.querySelector('#' + CSS.escape(this.idCampo(modulo, k)));
           if (!el || el.tagName === 'CANVAS' || el.type === 'file') return;
           const val = r[k] == null ? '' : String(r[k]);
+          if (el.tagName === 'SELECT' && val && el.hasAttribute('data-ref') &&
+              !Array.from(el.options).some(o => o.value === val)) {
+            // REF cuyo valor no vino en la lista: la persona ya no está visible
+            // para este rol, o el origen es mayor que una página. Sin esto,
+            // `el.value = val` no hacía nada y guardar BORRABA el campo.
+            const gemelo = k.replace(/_DNI$/, '');
+            PWA_SKILLS._conservarValorRef(el, val, (gemelo !== k && r[gemelo]) || '');
+            return;
+          }
           if (el.tagName === 'SELECT' && val && !Array.from(el.options).some(o => o.value === val)) {
             // Valor escrito a mano con allowOtherValues
             const otro = root.querySelector('#' + CSS.escape(this.idCampo(modulo, k) + '-otro'));
@@ -16037,12 +16352,22 @@ const MOTOR_RENDER = {
           this._refs[modulo][k] = (op && op.value) ? op.textContent.trim() : '';
         });
 
-        // Detalle: se pide al servidor. Sin esto, guardar borraba las filas hijas.
+        // Detalle. Guardar SUSTITUYE las filas del servidor por las del
+        // formulario, así que el formulario tiene que traerlas todas:
+        //  1. si el registro aún espera en la cola, su última versión encolada
+        //     es la verdad (es la que va a sustituir a la del servidor);
+        //  2. si no, se piden al servidor;
+        //  3. si no se pudieron leer (sin red), NO se deja guardar: con el
+        //     detalle vacío, guardar borraba las filas que ya existían.
         if (contHijos) {
           contHijos.innerHTML = '';
-          let filas = [];
-          try { filas = await DataService.readChildren(modulo, r.UUID); } catch (e) { filas = []; }
-          filas.forEach(f => this.agregarFila(modulo, f));
+          let filas = await this._hijosEnCola(modulo, r.UUID);
+          if (!filas) {
+            try { filas = await DataService.readChildren(modulo, r.UUID); }
+            catch (e) { filas = null; }
+          }
+          if (filas) filas.forEach(f => this.agregarFila(modulo, f));
+          else this._bloquearPorDetalle(modulo, root);
           this.contarHijos(modulo);
         }
         this._hook(modulo, 'edicion', { modulo: modulo, uuid: uuid, registro: r, root: root, nuevo: false });
@@ -16096,6 +16421,48 @@ const MOTOR_RENDER = {
         esc(s) + '-hijos-vacio">' + esc(V.Hijos.vacio || 'Todavía no agregaste filas al detalle.') + '</div>';
     }
     this.contarHijos(modulo);
+    this._desbloquearDetalle(modulo, root);
+  },
+
+  /**
+   * Filas del detalle de un registro que sigue en la cola sin subir: las de su
+   * última versión encolada. null si no está en la cola (hay que leerlas del
+   * servidor). Así se puede editar sin red lo que se guardó sin red.
+   */
+  _hijosEnCola: async function(modulo, uuid) {
+    if (typeof readAllPendings !== 'function') return null;
+    try {
+      if (typeof localDB !== 'undefined' && !localDB && typeof initOfflineDB === 'function') await initOfflineDB();
+      const items = (await readAllPendings()).filter(it =>
+        it.module === modulo && it.payload && String(it.payload.UUID) === String(uuid));
+      if (!items.length) return null;
+      items.sort((a, b) => (a.localQueueId || 0) - (b.localQueueId || 0));
+      const ult = items[items.length - 1];
+      return Array.isArray(ult.childPayload) ? ult.childPayload : [];
+    } catch (e) { return null; }
+  },
+
+  /** Sin el detalle a la vista, guardar lo borraría: se avisa y se impide. */
+  _bloquearPorDetalle: function(modulo, root) {
+    const s = this.slug(modulo);
+    this._sinDetalle[modulo] = true;
+    const cont = root.querySelector('#' + CSS.escape(s + '-hijos'));
+    if (cont) {
+      cont.innerHTML = '<div id="' + esc(s) + '-sin-detalle" role="alert" class="rounded-xl px-4 py-3 text-[13px] font-semibold" ' +
+        'style="background:var(--st-warn-bg);color:var(--st-warn-fg);border:1px solid var(--st-warn-bd)">' +
+        'Sin conexión no se pudo cargar el detalle de este registro. Para no borrar sus filas, ' +
+        'este registro solo se puede guardar con conexión. Vuelve a abrirlo cuando tengas señal.</div>';
+    }
+    root.querySelectorAll('button[onclick^="MOTOR_RENDER.guardar("], button[onclick*="agregarFilas"]').forEach(b => {
+      b.disabled = true; b.setAttribute('aria-disabled', 'true'); b.classList.add('opacity-50', 'cursor-not-allowed');
+    });
+  },
+
+  _desbloquearDetalle: function(modulo, root) {
+    this._sinDetalle[modulo] = false;
+    root.querySelectorAll('button[onclick^="MOTOR_RENDER.guardar("], button[onclick*="agregarFilas"]').forEach(b => {
+      b.disabled = false; b.removeAttribute('aria-disabled'); b.classList.remove('opacity-50', 'cursor-not-allowed');
+    });
   },
 
   // ── Tabla hija ──────────────────────────────────────────────────────────
@@ -16259,6 +16626,11 @@ const MOTOR_RENDER = {
   },
 
   guardar: async function(modulo) {
+    // El botón ya está deshabilitado; esto cubre cualquier otra vía de llamada
+    if (this._sinDetalle[modulo]) {
+      PWA_SKILLS.toast('Este registro solo se puede guardar con conexión: sin ella no se cargó su detalle y se borraría.', 'error', 6000);
+      return;
+    }
     const vars = this.variables(modulo);
     const { datos, hijos } = this.recolectar(modulo);
 
@@ -16328,7 +16700,10 @@ const MOTOR_RENDER = {
       changeInternalView(modulo, 'Resumen');
     } catch (err) {
       console.error('No se pudo guardar ' + modulo + ':', err);
-      PWA_SKILLS.toast('No se pudo guardar. Vuelve a intentarlo.', 'error', 5000);
+      const sinEspacio = err && (err.name === 'QuotaExceededError' || /quota/i.test(err.message || ''));
+      PWA_SKILLS.toast(sinEspacio
+        ? 'No se pudo guardar: el teléfono no tiene espacio libre. Libera espacio y vuelve a intentarlo; lo escrito sigue en pantalla.'
+        : 'No se pudo guardar. Vuelve a intentarlo.', 'error', 6000);
     }
   },
 
@@ -16485,10 +16860,20 @@ const MOTOR_RENDER = {
     // que nadie llenaba y el detalle salía vacío siempre.
     if (this.cfg(modulo).CHILD_TABLE) {
       const lista = q(s + '-det-hijos'), conteo = q(s + '-det-conteo');
-      let hijos = [];
-      try { hijos = await DataService.readChildren(modulo, r.UUID); } catch (e) { hijos = []; }
+      // Pendiente en la cola → su versión encolada; si no, el servidor
+      let hijos = await this._hijosEnCola(modulo, r.UUID);
+      let sinLeer = false;
+      if (!hijos) {
+        try { hijos = await DataService.readChildren(modulo, r.UUID); } catch (e) { hijos = []; sinLeer = true; }
+      }
       if (conteo) conteo.textContent = hijos.length ? hijos.length + ' fila(s)' : '';
-      if (lista) lista.innerHTML = hijos.length ? this.tablaHijos(modulo, hijos) :
+      // «No se pudo leer» no es «no tiene filas»: decirlo evita que alguien
+      // crea que el registro perdió su detalle
+      if (lista && sinLeer) lista.innerHTML =
+        '<div class="ds-empty" role="status">' +
+          '<span class="material-symbols-outlined ds-empty-icon" aria-hidden="true">cloud_off</span>' +
+          '<h4>Detalle no disponible sin conexión</h4><p>Las filas de este registro están en el servidor. Se verán al recuperar la señal.</p></div>';
+      else if (lista) lista.innerHTML = hijos.length ? this.tablaHijos(modulo, hijos) :
         '<div class="ds-empty" role="status">' +
           '<span class="material-symbols-outlined ds-empty-icon" aria-hidden="true">list_alt</span>' +
           '<h4>Sin detalle registrado</h4><p>' + esc(V.Hijos.vacioDetalle || 'Este registro no tiene filas de detalle.') + '</p></div>';
@@ -16922,7 +17307,15 @@ async function pushToQueue(moduleName, action, payloadObj, childDataArray = null
         timestamp: new Date().toISOString()
     };
 
-    return new Promise((resolve) => {
+    // La promesa termina SIEMPRE: si la escritura falla (almacenamiento lleno,
+    // base cerrada) o se aborta, se rechaza y quien guarda lo dice. Antes solo
+    // se resolvía en `oncomplete`, y un fallo dejaba «Guardar» colgado sin
+    // ningún aviso: la persona creía haber guardado y no había nada en la cola.
+    return new Promise((resolve, reject) => {
+        const fallo = (e) => reject(transaction.error || (e && e.target && e.target.error) ||
+                                    new Error('No se pudo escribir en la cola local.'));
+        transaction.onerror = fallo;
+        transaction.onabort = fallo;
         store.add(paquete);
         transaction.oncomplete = () => {
             actualizarIndicadorSync();
@@ -17002,6 +17395,8 @@ function sesionListaParaSync() {
     // AppState es un `const` global: NO cuelga de window, se consulta con typeof
     const u = (typeof AppState !== 'undefined' && AppState.User) || {};
     if (!u.Token) return false;
+    // Sesión caducada y bloqueada: nada sube hasta que vuelva a escribir su contraseña
+    if (typeof AppState.sesionBloqueada === 'function' && AppState.sesionBloqueada()) return false;
     if (AppState.DB_PROVIDER === 'supabase' && !u.SupabaseJWT) return false;
     return true;
 }
@@ -17496,6 +17891,47 @@ const MOTOR_CACHE = {
     } catch (e) {}
   },
 
+  // -- Opciones de los desplegables REF -----------------------------------
+  // Solo la proyeccion { v: valor, e: etiqueta } de cada fila del origen, en
+  // memoria + IndexedDB y NUNCA en localStorage. Antes un REF guardaba la
+  // tabla de origen entera en localStorage con la misma clave
+  // ('refdata_<modulo>') que el resumen recortado de esta copia: se pisaban
+  // entre si, y al llenarse los ~5 MB el desplegable decia "Sin datos".
+  // La clave lleva el prefijo 'ref:' para no confundirse con un modulo.
+  _memRef: {},
+
+  async guardarRef(clave, copia) {
+    if (!copia || !Array.isArray(copia.opciones)) return;
+    const k = 'ref:' + clave;
+    this._memRef[k] = copia;
+    try {
+      const db = await this._db();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction([CACHE_STORE_NAME], 'readwrite');
+        tx.objectStore(CACHE_STORE_NAME).put({ modulo: k, ref: copia, fecha: copia.fecha || Date.now() });
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (e) { /* sin IndexedDB: queda la de memoria */ }
+  },
+
+  /** @returns {Promise<{opciones:Array<{v,e}>, completa:boolean, fecha:number}|null>} */
+  async leerRef(clave) {
+    const k = 'ref:' + clave;
+    if (this._memRef[k]) return this._memRef[k];
+    try {
+      const db = await this._db();
+      const copia = await new Promise((resolve, reject) => {
+        const tx = db.transaction([CACHE_STORE_NAME], 'readonly');
+        const pet = tx.objectStore(CACHE_STORE_NAME).get(k);
+        pet.onsuccess = () => resolve((pet.result && pet.result.ref) || null);
+        pet.onerror = () => reject(pet.error);
+      });
+      if (copia) this._memRef[k] = copia;
+      return copia;
+    } catch (e) { return null; }
+  },
+
   /** Cuanto ocupa la copia, por modulo (lo muestra el panel de Configuracion). */
   async inventario() {
     try {
@@ -17503,7 +17939,7 @@ const MOTOR_CACHE = {
       return await new Promise((resolve, reject) => {
         const tx = db.transaction([CACHE_STORE_NAME], 'readonly');
         const pet = tx.objectStore(CACHE_STORE_NAME).getAll();
-        pet.onsuccess = () => resolve((pet.result || []).map(r => ({
+        pet.onsuccess = () => resolve((pet.result || []).filter(r => !/^ref:/.test(r.modulo)).map(r => ({
           modulo: r.modulo, filas: (r.filas || []).length, fecha: r.fecha
         })));
         pet.onerror = () => reject(pet.error);
@@ -17557,11 +17993,15 @@ async function initApp() {
   if (window.__MOTOR_DEMO__ && typeof seedDemoUsers === 'function') await seedDemoUsers();
   else localStorage.removeItem('pwa_demo_users');
 
-  // 4. Kill-switch: verificar expiración de sesión (8 horas)
+  // 4. Kill-switch: sesión caducada (8 h por defecto) → contraseña otra vez.
+  //    Se BLOQUEA, no se borra: así puede volver a entrar aunque no haya señal
+  //    (ver AppState.bloquearSesion). Su DNI ya queda escrito.
   const sessionExpiry = localStorage.getItem('pwa_session_expiry');
-  if (sessionExpiry && Date.now() > parseInt(sessionExpiry)) {
-    AppState.clearSession();
+  if (AppState.sesionBloqueada() || (sessionExpiry && Date.now() > parseInt(sessionExpiry))) {
+    AppState.bloquearSesion();
     showView('Login');
+    const campoDni = document.getElementById('login-dni');
+    if (campoDni && AppState.User.DNI && !campoDni.value) campoDni.value = AppState.User.DNI;
     return;
   }
 
@@ -17591,6 +18031,13 @@ async function initApp() {
  */
 function showView(viewID, options) {
   options = options || {};
+  // Sesión caducada: el token sigue en el equipo (para reentrar sin red),
+  // así que ninguna vía —menú lateral, atrás, un enlace— abre otra cosa que
+  // el Login hasta que se escriba la contraseña.
+  if (viewID !== 'Login' && typeof AppState !== 'undefined' &&
+      typeof AppState.sesionBloqueada === 'function' && AppState.sesionBloqueada()) {
+    viewID = 'Login';
+  }
   // Salir de una vista nunca debe dejar la cámara encendida
   if (typeof FACE_CAPTURE !== 'undefined') FACE_CAPTURE.detenerTodas();
   // Ni el visor del PDF tapando la vista nueva
@@ -17657,7 +18104,6 @@ function showView(viewID, options) {
   else if (viewID === 'Menu') {
     appTitle.innerText = "Menú Principal";
     container.innerHTML = renderMenu();
-    agregarTarjetasModulosNuevos(container);
     if (typeof PERMISOS !== 'undefined') PERMISOS.aplicarMenu();
     actualizarGruposMenu();
     // Los <script> insertados vía innerHTML no se ejecutan: la carga de datos
@@ -17785,23 +18231,11 @@ function changeInternalView(moduleID, viewType, recordID = null) {
 
     // Skill #17: Gestión de Filtros
     if (vtRef === 'resumen') {
-        // FIX-13: Barra de búsqueda reutilizable
-        const _searchPlaceholders = {
-          '01_Usuarios': 'Buscar por nombre, DNI...',
-          '02_Reportes': 'Buscar reportes...',
-          '03_Inspecciones': 'Buscar en Inspecciones...',
-          '04_Actos_Condiciones': 'Buscar por reportante, área, tipo...',
-          '05_Incidentes': 'Buscar por afectado, área, tipo...',
-          '06_Capacitaciones': 'Buscar por nombre, tema, instructor...',
-          '07_IPERC': 'Buscar por proceso, área, tarea...',
-          '08_PETAR': 'Buscar por tipo de trabajo, área, empresa...',
-          '09_EPP': 'Buscar por trabajador, área, equipo...',
-          '10_Charlas': 'Buscar por tema, área, expositor...'
-        };
-        // Un módulo nuevo no necesita entrar en la lista: su título basta.
-        const _phDefecto = (typeof MOTOR_RENDER !== 'undefined' && MOTOR_RENDER.subconfig(moduleID))
-          ? 'Buscar en ' + MOTOR_RENDER.titulo(moduleID) + '…' : 'Buscar...';
-        PWA_SKILLS.renderSearchBar('ui-search-bar-slot', _searchPlaceholders[moduleID] || _phDefecto);
+        // Texto del buscador: Config_Modular.Busqueda; sin él, el título basta.
+        const _conSub = typeof MOTOR_RENDER !== 'undefined' && MOTOR_RENDER.subconfig(moduleID);
+        const _placeholder = (_conSub && MOTOR_RENDER.cfg(moduleID).Busqueda) ||
+          (_conSub ? 'Buscar en ' + MOTOR_RENDER.titulo(moduleID) + '…' : 'Buscar...');
+        PWA_SKILLS.renderSearchBar('ui-search-bar-slot', _placeholder);
         // Skill #19: Renderizado dinámico de filtros basado en Subconfig
         PWA_SKILLS.renderDynamicFilters(moduleID);
         // Módulos con carga dinámica en vista resumen
@@ -17825,9 +18259,19 @@ function changeInternalView(moduleID, viewType, recordID = null) {
         // Se repite tras la carga dinámica del formulario; la función es idempotente.
         setTimeout(() => PWA_SKILLS.marcarObligatorios(activeEl), 80);
         setTimeout(() => PWA_SKILLS.marcarObligatorios(activeEl), 700);
-        // Módulos con carga dinámica en vista edición
+        // Módulos con carga dinámica en vista edición. En el acto, no con
+        // setTimeout: el cargador LIMPIA el formulario, y lo que la persona
+        // tocara en ese intervalo (una fila de detalle, lo primero que escribe)
+        // se perdía. Con el teléfono ocupado esos 50 ms se alargaban y la
+        // prueba de carga (tools/carga) lo veía en 1 a 4 de cada 30 guardados.
+        // La parte lenta del cargador (listas REF) ya es asíncrona y no bloquea.
         const edicionFn = `loadEdicion_${moduleID}`;
-        if (typeof window[edicionFn] === 'function') setTimeout(() => window[edicionFn](recordID), 50);
+        if (typeof window[edicionFn] === 'function') {
+          try {
+            const p = window[edicionFn](recordID);
+            if (p && typeof p.catch === 'function') p.catch(e => console.error('loadEdicion ' + moduleID + ':', e));
+          } catch (e) { console.error('loadEdicion ' + moduleID + ':', e); }
+        }
     }
     
     // Si entramos a DETALLE, disparamos el motor de renderizado de la Regla 12
@@ -17882,7 +18326,7 @@ function renderLogin() {
                 <label class="block text-[10px] font-black text-secondary uppercase mb-2 ml-1">Identificación (DNI)</label>
                 <div class="relative">
                    <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-outline text-xl">person</span>
-                   <input type="text" id="login-dni" maxlength="8" inputmode="numeric" autocomplete="username" placeholder="Ej: 772210..." class="w-full h-14 pl-12 pr-4 rounded-2xl border border-outline-variant bg-surface-container-lowest text-sm font-bold focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all">
+                   <input type="text" id="login-dni" maxlength="8" inputmode="numeric" autocomplete="username" enterkeyhint="next" onkeydown="if(event.key==='Enter'&&!event.repeat){event.preventDefault();document.getElementById('login-pass').focus();}" placeholder="Ej: 772210..." class="w-full h-14 pl-12 pr-4 rounded-2xl border border-outline-variant bg-surface-container-lowest text-sm font-bold focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all">
                 </div>
              </div>
 
@@ -17890,7 +18334,7 @@ function renderLogin() {
                 <label class="block text-[10px] font-black text-secondary uppercase mb-2 ml-1">Contraseña de Seguridad</label>
                 <div class="relative">
                    <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-outline text-xl">vpn_key</span>
-                   <input type="password" id="login-pass" placeholder="••••••••" class="w-full h-14 pl-12 pr-12 rounded-2xl border border-outline-variant bg-surface-container-lowest text-sm font-bold focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all">
+                   <input type="password" id="login-pass" autocomplete="current-password" enterkeyhint="go" onkeydown="if(event.key==='Enter'&&!event.repeat){event.preventDefault();handleLogin();}" placeholder="••••••••" class="w-full h-14 pl-12 pr-12 rounded-2xl border border-outline-variant bg-surface-container-lowest text-sm font-bold focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all">
                    <button type="button" onclick="toggleLoginPassword()" class="absolute right-4 top-1/2 -translate-y-1/2 text-outline hover:text-primary transition-colors" tabindex="-1">
                       <span class="material-symbols-outlined text-xl" id="login-pass-eye">visibility</span>
                    </button>
@@ -17972,101 +18416,81 @@ function toggleLoginPassword() {
  * Antes: el saludo ocupaba 826×160px arriba y las mismas cifras se repetían
  * en tres bloques distintos. Aquí cada dato aparece UNA vez.
  */
-/**
- * Módulos de trabajo para el resumen de pendientes: los fijos con su
- * etiqueta corta + cualquier módulo nuevo descubierto en los subconfigs.
- */
+/** Módulos de trabajo para el resumen de pendientes, con su etiqueta corta. */
 function modulosDeTrabajo() {
-  const lista = DRAWER_WORK_MODULES_FIJOS.slice();
-  if (typeof PERMISOS !== 'undefined') {
-    PERMISOS.modulos().forEach(m => {
-      if (!lista.some(x => x.id === m.id)) lista.push({ id: m.id, label: m.titulo });
-    });
-  }
-  return lista;
+  if (typeof PERMISOS === 'undefined') return [];
+  return PERMISOS.modulos().map(m => ({ id: m.id, label: m.menu.titulo }));
 }
 
 /**
- * Motor: un módulo registrado (subconfig + vistas) que todavía no tiene
- * tarjeta propia en el panel recibe una genérica con su Titulo y Card_Icon,
- * dentro del grupo «Más módulos». Así un módulo nuevo es alcanzable sin tocar
- * renderMenu().
+ * Grupos del panel, por la tarea que resuelven. Aquí solo va la ESTRUCTURA:
+ * cada módulo de trabajo elige su grupo, su orden, su subtítulo y su acento
+ * en `Config_Modular.Menu` de su subconfig. Un módulo sin `Menu.grupo` (o
+ * con un grupo que no existe) cae en «Más módulos».
+ *
+ * `fijos` son los transversales: no tienen Menu propio porque no son
+ * módulos de trabajo y van siempre al final de su grupo.
+ * `acento` elige un par de tokens --acc-<acento>-fg / -bg (definidos en
+ * renderMenu para claro y oscuro).
  */
-function agregarTarjetasModulosNuevos(container) {
-  if (typeof PERMISOS === 'undefined') return;
-  const grid = container.querySelector('#dash-grp-otros-grid');
-  if (!grid) return;
-  const conTarjeta = new Set(Array.from(container.querySelectorAll('.mnu-card[data-modulo]')).map(b => b.getAttribute('data-modulo')));
-  // Antes se comprobaba que ya existiera "#module-<id>-resumen" en el DOM
-  // para descartar módulos "sin vistas registradas". Esa vista la construye
-  // MOTOR_RENDER de forma perezosa, solo cuando el módulo se ABRE por primera
-  // vez — nunca antes, estando todavía en el Menú — así que la comprobación
-  // nunca era cierta y ningún módulo sin tarjeta manual en MENU_GRUPOS llegaba
-  // a mostrarse aquí. PERMISOS.modulos() ya solo lista módulos con subconfig
-  // válido (Config_Modular + NombreInterno), que es la garantía que hace falta.
-  PERMISOS.modulos().forEach(m => {
-    if (conTarjeta.has(m.id)) return;
-    grid.insertAdjacentHTML('beforeend', tarjetaModuloMenu({
-      id: m.id, titulo: m.titulo, icono: m.icono || 'apps', acento: 'slate',
-      sub: m.id.replace(/^(\d+)_.*/, 'Módulo $1')
-    }));
-  });
-  // El grupo «Más módulos» nace oculto (MENU_GRUPOS.otros.modulos está vacío
-  // a propósito: lo llenan solo los módulos sin tarjeta propia). Si se agregó
-  // alguno, hay que mostrarlo y poner al día su contador.
-  const seccion = container.querySelector('#dash-grp-otros');
-  if (seccion && grid.children.length) {
-    seccion.hidden = false;
-    const contador = seccion.querySelector('.mnu-group-n');
-    if (contador) contador.textContent = String(grid.children.length);
-  }
+const MENU_GRUPOS = [
+  { id: 'campo',   titulo: 'Operación en campo',        icono: 'engineering' },
+  { id: 'riesgos', titulo: 'Gestión de riesgos',        icono: 'health_and_safety' },
+  { id: 'gestion', titulo: 'Análisis y administración', icono: 'monitoring', fijos: [
+    { id: '01_Usuarios',        titulo: 'Usuarios',      sub: 'Personal y accesos',    icono: 'manage_accounts',      acento: 'slate' },
+    { id: '04_Configuraciones', titulo: 'Configuración', sub: 'Ajustes de la empresa', icono: 'settings',             acento: 'slate' },
+    { id: '00_Admin',           titulo: 'SuperAdmin',    sub: 'Empresas y auditoría',  icono: 'admin_panel_settings', acento: 'navy'  }
+  ]},
+  { id: 'otros',   titulo: 'Más módulos',               icono: 'apps' }
+];
+
+/** Tarjetas de un grupo: sus módulos de trabajo (en orden) y luego sus fijos. */
+function tarjetasDeGrupo(grupo) {
+  const ids = MENU_GRUPOS.map(g => g.id);
+  const trabajo = (typeof PERMISOS === 'undefined') ? [] : PERMISOS.modulos()
+    .filter(m => (ids.indexOf(m.menu.grupo) !== -1 ? m.menu.grupo : 'otros') === grupo.id)
+    .map(m => ({ id: m.id, titulo: m.menu.titulo, sub: m.menu.sub, icono: m.menu.icono, acento: m.menu.acento }));
+  return trabajo.concat(grupo.fijos || []);
 }
 
-/** Igual que las tarjetas: enlace genérico en el menú lateral para un módulo nuevo. */
-function agregarEnlacesDrawerModulosNuevos() {
+/**
+ * Cuántos módulos de trabajo van a la vista del menú lateral; el resto,
+ * detrás de «Ver más módulos». Los primeros son los de uso diario porque
+ * siguen el mismo `Menu.orden` que el panel.
+ */
+const DRAWER_VISIBLES = 4;
+
+/**
+ * Enlaces del menú lateral a los módulos de trabajo, generados desde los
+ * subconfigs. Se rehacen en cada apertura: así el corte «4 a la vista»
+ * cuenta solo los módulos que este rol puede ver, y un módulo que el Admin
+ * oculta no deja un hueco arriba.
+ */
+function pintarEnlacesDrawer() {
   if (typeof PERMISOS === 'undefined') return;
+  const fijos = document.getElementById('drawer-nav-work');
   const extra = document.getElementById('drawer-nav-extra');
-  if (!extra) return;
+  const mas   = document.getElementById('drawer-nav-more');
+  if (!fijos || !extra) return;
+  fijos.innerHTML = '';
+  extra.innerHTML = '';
+  let n = 0;
   PERMISOS.modulos().forEach(m => {
-    if (document.querySelector('.drawer-nav-link[data-modulo="' + CSS.escape(m.id) + '"]')) return;
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'drawer-nav-link w-full text-left';
     b.setAttribute('data-modulo', m.id);
     b.dataset.ir = m.id;
     b.addEventListener('click', () => { toggleNavDrawer(); showView(b.dataset.ir); });
-    b.innerHTML = '<span class="material-symbols-outlined text-[18px]" aria-hidden="true">' + esc(m.icono) + '</span>' +
-                  '<span class="flex-1">' + esc(m.titulo) + '</span>';
-    extra.appendChild(b);
+    b.innerHTML = '<span class="material-symbols-outlined text-[18px]" aria-hidden="true">' + esc(m.menu.icono) + '</span>' +
+                  '<span class="flex-1">' + esc(m.menu.titulo) + '</span>';
+    const visible = PERMISOS.moduloVisible(m.id);
+    (visible && n < DRAWER_VISIBLES ? fijos : extra).appendChild(b);
+    if (visible) n++;
   });
+  if (mas) mas.hidden = n <= DRAWER_VISIBLES;
+  updateDrawerActiveLink((typeof AppState !== 'undefined' && AppState.activeModule) || 'Menu');
 }
-
-/**
- * Accesos del panel, agrupados por la tarea que resuelven. El orden dentro de
- * cada grupo es el de uso diario en campo. `acento` elige un par de tokens
- * --acc-<acento>-fg / -bg (definidos abajo para claro y oscuro).
- */
-const MENU_GRUPOS = [
-  { id: 'campo', titulo: 'Operación en campo', icono: 'engineering', modulos: [
-    { id: '03_Inspecciones',      titulo: 'Inspecciones',        sub: 'Gestión en campo',       icono: 'fact_check',           acento: 'blue'   },
-    { id: '04_Actos_Condiciones', titulo: 'Actos y condiciones', sub: 'Sub-estándar',           icono: 'report_problem',       acento: 'amber'  },
-    { id: '05_Incidentes',        titulo: 'Incidentes',          sub: 'Registro y seguimiento', icono: 'personal_injury',      acento: 'red'    },
-    { id: '10_Charlas',           titulo: 'Charlas 5 minutos',   sub: 'Comunicación diaria',    icono: 'campaign',             acento: 'pink'   },
-    { id: '09_EPP',               titulo: 'Entrega de EPP',      sub: 'Equipos de protección',  icono: 'shield',               acento: 'cyan'   }
-  ]},
-  { id: 'riesgos', titulo: 'Gestión de riesgos', icono: 'health_and_safety', modulos: [
-    { id: '07_IPERC',             titulo: 'Matriz IPERC',        sub: 'Riesgos y controles',    icono: 'grid_view',            acento: 'violet' },
-    { id: '08_PETAR',             titulo: 'Permisos PETAR',      sub: 'Trabajo de alto riesgo', icono: 'assignment_turned_in', acento: 'orange' },
-    { id: '06_Capacitaciones',    titulo: 'Capacitaciones',      sub: 'Formación y asistencia', icono: 'school',               acento: 'green'  }
-  ]},
-  { id: 'gestion', titulo: 'Análisis y administración', icono: 'monitoring', modulos: [
-    { id: '02_Reportes',          titulo: 'Reportes',            sub: 'Análisis e indicadores', icono: 'insert_chart',         acento: 'indigo' },
-    { id: '01_Usuarios',          titulo: 'Usuarios',            sub: 'Personal y accesos',     icono: 'manage_accounts',      acento: 'slate'  },
-    { id: '04_Configuraciones',   titulo: 'Configuración',       sub: 'Ajustes de la empresa',  icono: 'settings',             acento: 'slate'  },
-    { id: '00_Admin',             titulo: 'SuperAdmin',          sub: 'Empresas y auditoría',   icono: 'admin_panel_settings', acento: 'navy'   }
-  ]},
-  { id: 'otros', titulo: 'Más módulos', icono: 'apps', modulos: [] }
-];
 
 /** Tarjeta de acceso a un módulo. Todo dato va escapado; el id viaja por data-*. */
 function tarjetaModuloMenu(m) {
@@ -18116,17 +18540,20 @@ function renderMenu() {
   const iniciales = String(userName).trim().split(/\s+/).filter(Boolean).slice(0, 2)
                       .map(p => p.charAt(0).toUpperCase()).join('') || 'U';
 
-  const grupos = MENU_GRUPOS.map(g => `
-  <section class="mnu-group" id="dash-grp-${esc(g.id)}" aria-labelledby="dash-grp-${esc(g.id)}-t"${g.modulos.length ? '' : ' hidden'}>
+  const grupos = MENU_GRUPOS.map(g => {
+    const tarjetas = tarjetasDeGrupo(g);
+    return `
+  <section class="mnu-group" id="dash-grp-${esc(g.id)}" aria-labelledby="dash-grp-${esc(g.id)}-t"${tarjetas.length ? '' : ' hidden'}>
     <div class="mnu-group-head">
       <span class="material-symbols-outlined" aria-hidden="true">${esc(g.icono)}</span>
       <h3 id="dash-grp-${esc(g.id)}-t">${esc(g.titulo)}</h3>
-      <span class="mnu-group-n" title="Módulos disponibles en este grupo">${g.modulos.length}</span>
+      <span class="mnu-group-n" title="Módulos disponibles en este grupo">${tarjetas.length}</span>
       <span class="mnu-group-line" aria-hidden="true"></span>
     </div>
-    <div class="mnu-grid" id="dash-grp-${esc(g.id)}-grid">${g.modulos.map(tarjetaModuloMenu).join('')}
+    <div class="mnu-grid" id="dash-grp-${esc(g.id)}-grid">${tarjetas.map(tarjetaModuloMenu).join('')}
     </div>
-  </section>`).join('');
+  </section>`;
+  }).join('');
 
   return `
 <style>
@@ -18472,6 +18899,7 @@ async function handleLogin() {
     if (typeof applyAppSettings === 'function') applyAppSettings();
     const timeoutMin = parseInt((typeof getAppSettings === 'function' ? getAppSettings().Session_Timeout : null) || '480');
     localStorage.setItem('pwa_session_expiry', String(Date.now() + timeoutMin * 60 * 1000));
+    localStorage.removeItem('pwa_sesion_bloqueada');   // contraseña verificada: se desbloquea
     showView('Menu');
     // Registros que quedaron en cola cuando expiró la sesión anterior
     if (typeof programarSync === 'function') programarSync({ origen: 'login' });
@@ -18587,17 +19015,6 @@ function openActiveUserProfile() {
   setTimeout(() => changeInternalView('01_Usuarios', 'Detalle', dni), 60);
 }
 
-const DRAWER_WORK_MODULES_FIJOS = [
-  { id: '03_Inspecciones',      label: 'Inspecciones' },
-  { id: '02_Reportes',          label: 'Reportes' },
-  { id: '04_Actos_Condiciones', label: 'Actos y condiciones' },
-  { id: '05_Incidentes',        label: 'Incidentes' },
-  { id: '06_Capacitaciones',    label: 'Capacitaciones' },
-  { id: '07_IPERC',             label: 'Matriz IPERC' },
-  { id: '08_PETAR',             label: 'Permisos PETAR' },
-  { id: '09_EPP',               label: 'Entrega de EPP' },
-  { id: '10_Charlas',           label: 'Charlas 5 minutos' }
-];
 let drawerWorkSummaryCache = { key: '', at: 0, data: null };
 let drawerWorkActiveFilter = null;
 
@@ -18610,22 +19027,44 @@ function drawerSummaryDate(value) {
 }
 
 /**
- * Condiciones "pendiente" y "vencido" de un modulo, deducidas de su
- * subconfig. Son las que se mandan a la base de datos: el resumen del menu
- * ya NO se calcula descargando las tablas enteras (con miles de registros
- * eso eran diez lecturas completas por apertura y, en Supabase, un tope
- * silencioso de 1 000 filas que daba cifras falsas).
+ * Condiciones "pendiente" y "vencido" de un modulo. Son las que se mandan a
+ * la base de datos: el resumen del menu NO se calcula descargando las tablas
+ * enteras (con miles de registros eso eran diez lecturas completas por
+ * apertura y, en Supabase, un tope silencioso de 1 000 filas).
  *
- *   - estado  -> el primer campo Enum llamado Estado / Status / Situacion
- *   - abierto -> sus acceptedValues menos los que significan "ya termino"
- *   - vencido -> pendiente + la primera fecha de plazo/vencimiento < hoy
+ * Fuente: `Config_Modular.Flujo` del subconfig, que dice que estados siguen
+ * abiertos y que fecha marca el plazo:
+ *   Flujo: { estado: "Estado", abiertos: ["Solicitado", ...], plazo: "Fecha" }
+ *   `vencido: { ...cond }` sustituye a `plazo` cuando vencer no es solo una
+ *   fecha pasada (PETAR: fecha + hora de fin).
  *
- * Devuelve null si el modulo no declara un estado: sin estado no hay
- * pendientes que contar (igual que antes).
+ * Sin Flujo se deduce como antes (respaldo para un modulo que aun no lo
+ * declara): el primer Enum Estado/Status/Situacion, sus valores menos los que
+ * suenan a "ya termino", y la primera fecha de plazo/vencimiento. Adivinar
+ * por el nombre falla: "Aprobado" en PETAR es un permiso vivo y la regex lo
+ * daba por cerrado. Por eso todo modulo con estados debe declarar su Flujo.
+ *
+ * Devuelve null si el modulo no tiene estado: no hay pendientes que contar.
  */
 const DRAWER_CERRADO_RX = /(cerrad|complet|finaliz|atendid|archivad|anulad|cancelad|entregad|aprobad|ejecutad|vigente)/i;
 
 function drawerCondicionesModulo(moduleId) {
+  const flujo = (typeof PERMISOS !== 'undefined')
+    ? (PERMISOS.modulos().find(m => m.id === moduleId) || {}).flujo : null;
+  if (flujo) {
+    if (!flujo.abiertos.length) return null;
+    const pend = {};
+    pend[flujo.estado] = { in: flujo.abiertos.slice() };
+    let venc = null;
+    if (flujo.vencido && typeof flujo.vencido === 'object') {
+      venc = Object.assign({}, flujo.vencido, pend);
+    } else if (flujo.plazo) {
+      venc = Object.assign({}, pend);
+      venc[flujo.plazo] = { lt: '@hoy' };
+    }
+    return { pend: pend, venc: venc, campoEstado: flujo.estado, campoPlazo: flujo.plazo || '' };
+  }
+
   if (typeof MOTOR_RENDER === 'undefined' || !MOTOR_RENDER.variables) return null;
   let vars;
   try { vars = MOTOR_RENDER.variables(moduleId) || {}; } catch (e) { return null; }
@@ -18651,19 +19090,6 @@ function drawerCondicionesModulo(moduleId) {
   return { pend: pend, venc: venc, campoEstado: campoEstado, campoPlazo: campoPlazo || '' };
 }
 
-function drawerSummaryIsPending(record) {
-  const stateKeys = Object.keys(record).filter(key => /(^|_)(estado|status|situacion)(_|$)/i.test(key));
-  if (!stateKeys.length) return false;
-  const state = stateKeys.map(key => String(record[key] || '')).join(' ').toLowerCase();
-  return state !== '' && !/(cerrad|complet|finaliz|atendid|archivad|anulad|cancelad|entregad)/.test(state);
-}
-
-function drawerSummaryIsOverdue(record, today) {
-  const dueKeys = Object.keys(record).filter(key => /(plazo|fecha.*(limite|venc|compromiso|programad)|vencimiento)/i.test(key));
-  const dates = dueKeys.map(key => drawerSummaryDate(record[key])).filter(Boolean);
-  return dates.some(date => date < today);
-}
-
 function renderDrawerWorkSummary(items, isAdmin) {
   const body = document.getElementById('drawer-work-summary-body');
   const scope = document.getElementById('drawer-work-summary-scope');
@@ -18685,15 +19111,19 @@ function renderDrawerWorkSummary(items, isAdmin) {
   body.innerHTML = active.map(item => {
     const pendingWidth = Math.max(8, Math.round(item.pending / maxPending * 100));
     const overdueWidth = item.overdue ? Math.max(8, Math.round(item.overdue / item.pending * pendingWidth)) : 0;
+    // El id viaja por data-*, nunca dentro del onclick (regla 23)
+    const mod = ' data-mod="' + esc(item.id) + '"';
+    const verPend = ' onclick="openDrawerWorkModule(this.dataset.mod, \'pendientes\')"';
     return '<div class="drawer-work-row">' +
-      '<button type="button" class="drawer-work-name" title="Ver pendientes" onclick="openDrawerWorkModule(\'' + item.id + '\', \'pendientes\')">' + item.label + '</button>' +
-      '<button type="button" class="drawer-work-bar" title="Ver pendientes" aria-label="' + item.pending + ' pendientes, ' + item.overdue + ' vencidos" onclick="openDrawerWorkModule(\'' + item.id + '\', \'pendientes\')">' +
+      '<button type="button" class="drawer-work-name" title="Ver pendientes"' + mod + verPend + '>' + esc(item.label) + '</button>' +
+      '<button type="button" class="drawer-work-bar" title="Ver pendientes" aria-label="' + item.pending + ' pendientes, ' + item.overdue + ' vencidos"' + mod + verPend + '>' +
         '<span class="drawer-work-bar-pending" style="width:' + pendingWidth + '%"></span>' +
         (overdueWidth ? '<span class="drawer-work-bar-overdue" style="width:' + overdueWidth + '%"></span>' : '') +
       '</button>' +
       '<span class="drawer-work-actions">' +
-        '<button type="button" class="drawer-work-count" title="Ver pendientes" onclick="openDrawerWorkModule(\'' + item.id + '\', \'pendientes\')">' + item.pending + '</button>' +
-        (item.overdue ? '<button type="button" class="drawer-work-overdue" title="Ver vencidos" onclick="openDrawerWorkModule(\'' + item.id + '\', \'vencidos\')">' + item.overdue + '</button>' : '') +
+        '<button type="button" class="drawer-work-count" title="Ver pendientes"' + mod + verPend + '>' + item.pending + '</button>' +
+        (item.overdue ? '<button type="button" class="drawer-work-overdue" title="Ver vencidos"' + mod +
+          ' onclick="openDrawerWorkModule(this.dataset.mod, \'vencidos\')">' + item.overdue + '</button>' : '') +
       '</span>' +
     '</div>';
   }).join('');
@@ -18843,30 +19273,33 @@ async function loadDrawerWorkSummary(force) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const items = await Promise.all(modulosDeTrabajo().map(async module => {
-    try {
-      if (typeof PERMISOS !== 'undefined' && !PERMISOS.moduloVisible(module.id)) return null;
-      const cond = drawerCondicionesModulo(module.id);
-      if (!cond) return null;
+  // Pendientes y vencidos de TODOS los modulos en una sola peticion
+  // (aggregateMulti). El alcance por rol lo aplica el servidor (RLS /
+  // registrosVisibles_), igual que en los KPIs.
+  const modulos = modulosDeTrabajo().map(module => {
+    if (typeof PERMISOS !== 'undefined' && !PERMISOS.moduloVisible(module.id)) return null;
+    const cond = drawerCondicionesModulo(module.id);
+    if (!cond) return null;
+    const consultas = [{ metrica: 'count', cond: cond.pend }];
+    if (cond.venc) consultas.push({ metrica: 'count', cond: cond.venc });
+    return { id: module.id, label: module.label, cond: cond, consultas: consultas };
+  }).filter(Boolean);
 
-      // Dos conteos en UNA peticion. El alcance por rol lo aplica el
-      // servidor (RLS / registrosVisibles_), igual que en los KPIs.
-      const consultas = [{ metrica: 'count', cond: cond.pend }];
-      if (cond.venc) consultas.push({ metrica: 'count', cond: cond.venc });
-      const res = await DataService.aggregateBatch(module.id, consultas);
-      // El contrato de aggregateBatch devuelve los numeros en `valores`
-      const vals = (res && res.status === 'OK' && Array.isArray(res.valores) && res.valores.length) ? res.valores : null;
-      if (!vals) return { id: module.id, label: module.label, sinDato: true };
-      const num = v => { const n = Number(v); return isNaN(n) ? 0 : n; };
-      return { id: module.id, label: module.label,
-               pending: num(vals[0]), overdue: cond.venc ? num(vals[1]) : 0, cond: cond };
-    } catch (error) {
-      console.warn('No se pudo resumir ' + module.id, error);
-      return { id: module.id, label: module.label, sinDato: true };
-    }
-  }));
+  const pedido = {};
+  modulos.forEach(m => { pedido[m.id] = m.consultas; });
+  let res = null;
+  try { res = await DataService.aggregateMulti(pedido); }
+  catch (error) { console.warn('No se pudo resumir el trabajo pendiente', error); }
+  const porModulo = (res && res.status === 'OK' && res.porModulo) || {};
+  const num = v => { const n = Number(v); return isNaN(n) ? 0 : n; };
+  const items = modulos.map(m => {
+    const r = porModulo[m.id];
+    const vals = (r && r.status === 'OK' && Array.isArray(r.valores) && r.valores.length) ? r.valores : null;
+    if (!vals) return { id: m.id, label: m.label, sinDato: true };
+    return { id: m.id, label: m.label, pending: num(vals[0]), overdue: m.cond.venc ? num(vals[1]) : 0, cond: m.cond };
+  });
 
-  drawerWorkSummaryCache = { key: cacheKey, at: Date.now(), data: items.filter(Boolean) };
+  drawerWorkSummaryCache = { key: cacheKey, at: Date.now(), data: items };
   renderDrawerWorkSummary(drawerWorkSummaryCache.data, isAdmin);
 }
 
@@ -18904,7 +19337,7 @@ function toggleNavDrawer() {
     if (avatarEl && AppState.User.Nombre) {
       avatarEl.textContent = AppState.User.Nombre.charAt(0).toUpperCase();
     }
-    agregarEnlacesDrawerModulosNuevos();
+    pintarEnlacesDrawer();
     if (typeof PERMISOS !== 'undefined') PERMISOS.aplicarMenu();
     const roleLabel = document.getElementById('drawer-role-label');
     if (roleLabel && AppState.User.Rol) {
@@ -18923,11 +19356,6 @@ function toggleNavDrawer() {
       const first = drawer.querySelector('.drawer-nav-link');
       if (first) first.focus({ preventScroll: true });
     }, 120);
-
-    // Refrescar estadísticas al abrir
-    if (typeof refreshDrawerStats === 'function') {
-      setTimeout(refreshDrawerStats, 50); // leve delay para que el DOM esté listo
-    }
   }
 }
 
@@ -18944,117 +19372,15 @@ document.addEventListener('keydown', (e) => {
  */
 function updateDrawerActiveLink(viewID) {
   document.querySelectorAll('.drawer-nav-link').forEach(el => el.classList.remove('active'));
-  
-  const map = {
-    'Menu': 'dnav-menu',
-    '03_Inspecciones': 'dnav-03',
-    '01_Usuarios': 'dnav-01',
-    '02_Reportes': 'dnav-02',
-    '00_Admin': 'dnav-00',
-    '04_Configuraciones': 'dnav-04',
-    '04_Actos_Condiciones': 'dnav-04ac',
-    '05_Incidentes': 'dnav-05',
-    '06_Capacitaciones': 'dnav-06',
-    '07_IPERC': 'dnav-07',
-    '08_PETAR': 'dnav-08',
-    '09_EPP': 'dnav-09',
-    '10_Charlas': 'dnav-10'
-  };
-  
   document.querySelectorAll('.drawer-nav-link[aria-current]').forEach(el => el.removeAttribute('aria-current'));
 
-  const activeId = map[viewID];
-  {
-    const el = activeId ? document.getElementById(activeId)
-      : document.querySelector('.drawer-nav-link[data-modulo="' + CSS.escape(String(viewID)) + '"]');
-    if (el) {
-      el.classList.add('active');
-      el.setAttribute('aria-current', 'page');  // nav-state-active
-    }
+  // Todo enlace a un módulo lleva data-modulo; el panel es el único sin módulo.
+  const el = viewID === 'Menu' ? document.getElementById('dnav-menu')
+    : document.querySelector('.drawer-nav-link[data-modulo="' + CSS.escape(String(viewID)) + '"]');
+  if (el) {
+    el.classList.add('active');
+    el.setAttribute('aria-current', 'page');  // nav-state-active
   }
-}
-
-/**
- * Refresca las barras del drawer con conteos reales de las tablas del DOM.
- * Se llama al abrir el drawer y al pulsar "Actualizar".
- */
-function refreshDrawerStats() {
-  // Las filas de interfaz (esqueleto / estado vacío) nunca cuentan como datos
-  function dataRowsOf(tbodyId) {
-    const tbody = document.getElementById(tbodyId);
-    return tbody ? tbody.querySelectorAll('tr:not([data-ds-ui])') : null;
-  }
-
-  function countInTable(tbodyId, colValue) {
-    const rows = dataRowsOf(tbodyId);
-    if (!rows) return null;
-    let count = 0;
-    rows.forEach(row => {
-      if (row.innerText.toLowerCase().includes(colValue.toLowerCase())) count++;
-    });
-    return count;
-  }
-
-  function setBar(statId, barId, count, total) {
-    const statEl = document.getElementById(statId);
-    const barEl  = document.getElementById(barId);
-    if (statEl) statEl.textContent = (count !== null) ? count : '—';
-    if (barEl)  barEl.style.width  = (count !== null && total > 0) ? Math.round((count / total) * 100) + '%' : '0%';
-  }
-
-  function setLabel(labelId, total) {
-    const el = document.getElementById(labelId);
-    if (el) el.textContent = (total !== null) ? `${total} total` : 'sin datos';
-  }
-
-  function setKPI(id, value) {
-    const el = document.getElementById(id);
-    if (el) el.textContent = (value !== null) ? value : '—';
-  }
-
-  function setBadge(badgeId, count) {
-    const el = document.getElementById(badgeId);
-    if (!el) return;
-    if (count !== null && count > 0) {
-      el.textContent = count;
-      el.classList.remove('hidden');
-    } else {
-      el.classList.add('hidden');
-    }
-  }
-
-  // 03 Inspecciones
-  const tbody03  = document.getElementById('inspecciones-table-body');
-  const total03  = tbody03 ? tbody03.querySelectorAll('tr:not([data-ds-ui])').length : null;
-  const pend03   = tbody03 ? countInTable('inspecciones-table-body', 'Pendiente')  : null;
-  const proc03   = tbody03 ? countInTable('inspecciones-table-body', 'En Proceso') : null;
-  const cerr03   = tbody03 ? countInTable('inspecciones-table-body', 'Cerrado')    : null;
-  setLabel('stat-label-03', total03);
-  setBar('stat-03-pendiente', 'bar-03-pendiente', pend03, total03);
-  setBar('stat-03-enproceso', 'bar-03-enproceso', proc03, total03);
-  setBar('stat-03-cerrado',   'bar-03-cerrado',   cerr03, total03);
-  setKPI('kpi-03-pendiente', pend03);
-  setKPI('kpi-03-cerrado-kpi', cerr03);
-  setBadge('dnav-badge-03', pend03);
-
-  // 02 Reportes
-  const tbody02  = document.getElementById('reportes-table-body');
-  const total02  = tbody02 ? tbody02.querySelectorAll('tr:not([data-ds-ui])').length : null;
-  const alto02   = tbody02 ? countInTable('reportes-table-body', 'Alto (Rojo)')     : null;
-  setLabel('stat-label-02', total02);
-  setBar('stat-02-critico', 'bar-02-critico', tbody02 ? countInTable('reportes-table-body', 'Crítico (Negro)') : null, total02);
-  setBar('stat-02-alto',    'bar-02-alto',    alto02, total02);
-  setKPI('kpi-02-alto', alto02);
-  setBadge('dnav-badge-02', alto02);
-
-  // 01 Usuarios
-  const tbody01  = document.getElementById('usuarios-table-body');
-  const total01  = tbody01 ? tbody01.querySelectorAll('tr:not([data-ds-ui])').length : null;
-  const act01    = tbody01 ? countInTable('usuarios-table-body', 'Activo') : null;
-  setLabel('stat-label-01', total01);
-  setBar('stat-01-activo', 'bar-01-activo', act01, total01);
-  setBar('stat-01-cesado', 'bar-01-cesado', tbody01 ? countInTable('usuarios-table-body', 'Cesado') : null, total01);
-  setKPI('kpi-01-activo', act01);
 }
 
 /**

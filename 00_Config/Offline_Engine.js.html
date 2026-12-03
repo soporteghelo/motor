@@ -82,7 +82,15 @@ async function pushToQueue(moduleName, action, payloadObj, childDataArray = null
         timestamp: new Date().toISOString()
     };
 
-    return new Promise((resolve) => {
+    // La promesa termina SIEMPRE: si la escritura falla (almacenamiento lleno,
+    // base cerrada) o se aborta, se rechaza y quien guarda lo dice. Antes solo
+    // se resolvía en `oncomplete`, y un fallo dejaba «Guardar» colgado sin
+    // ningún aviso: la persona creía haber guardado y no había nada en la cola.
+    return new Promise((resolve, reject) => {
+        const fallo = (e) => reject(transaction.error || (e && e.target && e.target.error) ||
+                                    new Error('No se pudo escribir en la cola local.'));
+        transaction.onerror = fallo;
+        transaction.onabort = fallo;
         store.add(paquete);
         transaction.oncomplete = () => {
             actualizarIndicadorSync();
@@ -162,6 +170,8 @@ function sesionListaParaSync() {
     // AppState es un `const` global: NO cuelga de window, se consulta con typeof
     const u = (typeof AppState !== 'undefined' && AppState.User) || {};
     if (!u.Token) return false;
+    // Sesión caducada y bloqueada: nada sube hasta que vuelva a escribir su contraseña
+    if (typeof AppState.sesionBloqueada === 'function' && AppState.sesionBloqueada()) return false;
     if (AppState.DB_PROVIDER === 'supabase' && !u.SupabaseJWT) return false;
     return true;
 }
@@ -656,6 +666,47 @@ const MOTOR_CACHE = {
     } catch (e) {}
   },
 
+  // -- Opciones de los desplegables REF -----------------------------------
+  // Solo la proyeccion { v: valor, e: etiqueta } de cada fila del origen, en
+  // memoria + IndexedDB y NUNCA en localStorage. Antes un REF guardaba la
+  // tabla de origen entera en localStorage con la misma clave
+  // ('refdata_<modulo>') que el resumen recortado de esta copia: se pisaban
+  // entre si, y al llenarse los ~5 MB el desplegable decia "Sin datos".
+  // La clave lleva el prefijo 'ref:' para no confundirse con un modulo.
+  _memRef: {},
+
+  async guardarRef(clave, copia) {
+    if (!copia || !Array.isArray(copia.opciones)) return;
+    const k = 'ref:' + clave;
+    this._memRef[k] = copia;
+    try {
+      const db = await this._db();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction([CACHE_STORE_NAME], 'readwrite');
+        tx.objectStore(CACHE_STORE_NAME).put({ modulo: k, ref: copia, fecha: copia.fecha || Date.now() });
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (e) { /* sin IndexedDB: queda la de memoria */ }
+  },
+
+  /** @returns {Promise<{opciones:Array<{v,e}>, completa:boolean, fecha:number}|null>} */
+  async leerRef(clave) {
+    const k = 'ref:' + clave;
+    if (this._memRef[k]) return this._memRef[k];
+    try {
+      const db = await this._db();
+      const copia = await new Promise((resolve, reject) => {
+        const tx = db.transaction([CACHE_STORE_NAME], 'readonly');
+        const pet = tx.objectStore(CACHE_STORE_NAME).get(k);
+        pet.onsuccess = () => resolve((pet.result && pet.result.ref) || null);
+        pet.onerror = () => reject(pet.error);
+      });
+      if (copia) this._memRef[k] = copia;
+      return copia;
+    } catch (e) { return null; }
+  },
+
   /** Cuanto ocupa la copia, por modulo (lo muestra el panel de Configuracion). */
   async inventario() {
     try {
@@ -663,7 +714,7 @@ const MOTOR_CACHE = {
       return await new Promise((resolve, reject) => {
         const tx = db.transaction([CACHE_STORE_NAME], 'readonly');
         const pet = tx.objectStore(CACHE_STORE_NAME).getAll();
-        pet.onsuccess = () => resolve((pet.result || []).map(r => ({
+        pet.onsuccess = () => resolve((pet.result || []).filter(r => !/^ref:/.test(r.modulo)).map(r => ({
           modulo: r.modulo, filas: (r.filas || []).length, fecha: r.fecha
         })));
         pet.onerror = () => reject(pet.error);

@@ -132,6 +132,13 @@ borra con el registro; nada de eso se declara por módulo (ver
 | `edicion` | Tras preparar el formulario | `{ modulo, uuid, registro, root, nuevo }` |
 | `detalle` | Tras pintar el detalle | `{ modulo, registro, uuid, root }` |
 | `antesDeGuardar` | Antes de encolar | `{ modulo, datos, hijos }` · `false` cancela |
+| `pdf` | Al armar el informe PDF | `(modulo, ajustes)` → plantilla `{ version, modulo, pagina, bloques }`; sin él, el informe genérico |
+
+Fuera de `Vistas` y de los ganchos, `Config_Modular` declara cómo aparece el
+módulo en el resto de la app: `Menu` (panel y menú lateral), `Busqueda`
+(texto del buscador), `Flujo` (pendientes y vencidos del menú lateral) y
+`Responsables` (alcance por rol, el mismo en servidor y navegador). Tabla en
+CLAUDE.md, «Estructura de Subconfig».
 
 Los ganchos se invocan sobre su propio objeto, así que pueden llamarse entre
 sí con `this`. Una excepción dentro de un gancho se registra en consola y no

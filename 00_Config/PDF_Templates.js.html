@@ -68,10 +68,14 @@ const PDF_TEMPLATE = {
   plantillaBase: function(modulo) {
     const ajustes = (typeof getAppSettings === 'function') ? getAppSettings() : {};
 
-    // 05_Incidentes tiene un formato propio (Flash Report): la industria
-    // espera un banner de severidad y un orden de secciones específico, no
-    // la grilla genérica de "Datos del registro" que reciben los demás módulos.
-    if (modulo === '05_Incidentes') return this._plantillaFlashReport(modulo, ajustes);
+    // Un módulo con formato propio lo declara en su gancho:
+    //   MOTOR_HOOKS[modulo].pdf(modulo, ajustes) → { version, modulo, pagina, bloques }
+    // (05_Incidentes usa plantillaFlashReport). El núcleo no nombra módulos.
+    const gancho = (typeof window !== 'undefined' && window.MOTOR_HOOKS && window.MOTOR_HOOKS[modulo]) || null;
+    if (gancho && typeof gancho.pdf === 'function') {
+      const propia = gancho.pdf(modulo, ajustes);
+      if (propia && Array.isArray(propia.bloques) && propia.bloques.length) return propia;
+    }
 
     const campos = this.camposDe(modulo);
     const titulo = String(modulo).replace(/^\d+_/, '').replace(/_/g, ' ');
@@ -117,8 +121,9 @@ const PDF_TEMPLATE = {
    * notificar un incidente en las primeras horas, antes de cerrar la
    * investigación: banner de severidad al frente, respuesta inmediata y
    * notificación antes que el análisis de causas, plan de acción al final.
+   * La elige el gancho `pdf` de 05_Incidentes.
    */
-  _plantillaFlashReport: function(modulo, ajustes) {
+  plantillaFlashReport: function(modulo, ajustes) {
     const bloques = [
       { id: this._id(), tipo: 'encabezado',
         titulo: 'Reporte Flash de Incidente',
@@ -649,13 +654,16 @@ const PDF_TEMPLATE = {
       return Object.assign(base, { registro: ej.registro, hijos: ej.hijos, ejemplo: true });
     }
 
-    let hijos = [];
+    let hijos = [], detalleIncompleto = false;
     if (this.tieneTablaHija(modulo) && typeof DataService !== 'undefined' && DataService.readChildren) {
       // Igual que en Edición y Detalle: la lectura del padre no trae el
       // detalle, así que las filas hijas se piden aparte o la tabla sale vacía.
-      try { hijos = await DataService.readChildren(modulo, uuid); } catch (e) { hijos = []; }
+      // Si no se pudieron leer (sin red), el documento queda marcado como
+      // incompleto: no se archiva ni se envía así (ver detalleIncompleto).
+      try { hijos = await DataService.readChildren(modulo, uuid); } catch (e) { hijos = []; detalleIncompleto = true; }
     }
-    return Object.assign(base, { registro: await this._conMediaResuelta(modulo, registro), hijos: hijos });
+    return Object.assign(base, { registro: await this._conMediaResuelta(modulo, registro), hijos: hijos,
+                                 detalleIncompleto: detalleIncompleto });
   },
 
   _tituloModulo: function(modulo) {
@@ -685,6 +693,10 @@ const PDF_TEMPLATE = {
     }
     if (doc.ejemplo && typeof PWA_SKILLS !== 'undefined') {
       PWA_SKILLS.toast('Vista previa del formato con datos de ejemplo.', 'info', 3200);
+    }
+    if (doc.detalleIncompleto && typeof PWA_SKILLS !== 'undefined') {
+      PWA_SKILLS.toast('Sin conexión no se pudo cargar el detalle: este documento sale sin sus filas. ' +
+        'Para descargarlo o enviarlo, vuelve a abrirlo con señal.', 'warning', 6500);
     }
     return this.abrirVisor(doc);
   },
@@ -788,6 +800,7 @@ const PDF_TEMPLATE = {
       const doc = (this._visor && this._visor.uuid === String(uuid || ''))
         ? this._visor : await this.prepararDocumento(modulo, uuid);
       if (doc.falta) throw new Error('No se encontró el registro.');
+      if (doc.detalleIncompleto) throw new Error('Sin conexión no se cargó el detalle: descárgalo cuando tengas señal.');
       const blob = await this.pdfBlob(doc);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -832,6 +845,8 @@ const PDF_TEMPLATE = {
     // Sin el registro no se archiva nada: un informe vacío con aspecto
     // oficial es peor que la falta de informe.
     if (!doc.registro || doc.falta) return { status: 'ERROR', msg: 'No se pudo leer el registro.', transitorio: true };
+    // Un informe sin sus filas sustituiría al bueno en Drive/Storage: se reintenta con red
+    if (doc.detalleIncompleto) return { status: 'ERROR', msg: 'Sin conexión: no se pudo leer el detalle.', transitorio: true };
 
     let blob;
     try { blob = await this.pdfBlob(doc); }
@@ -907,6 +922,10 @@ const PDF_TEMPLATE = {
     if (!this.archivoAutomatico()) return { archivados: 0, pendientes: 0, motivo: 'desactivado' };
     const sesion = (typeof AppState !== 'undefined' && AppState.User) || {};
     if (!sesion.DNI) return { archivados: 0, pendientes: this._pendientes().length, motivo: 'sin-sesion' };
+    // Sesión caducada (bloqueada): se esperan a que vuelva a escribir su contraseña
+    if (typeof AppState.sesionBloqueada === 'function' && AppState.sesionBloqueada()) {
+      return { archivados: 0, pendientes: this._pendientes().length, motivo: 'sin-sesion' };
+    }
     // navigator.onLine no es de fiar dentro del APK (el WebView no lo
     // actualiza): ahí se intenta siempre y el fallo de red es transitorio.
     if (!navigator.onLine && !(typeof enAppInstalada === 'function' && enAppInstalada())) {
@@ -974,6 +993,7 @@ const PDF_TEMPLATE = {
       const doc = (this._visor && this._visor.uuid === String(uuid))
         ? this._visor : await this.prepararDocumento(modulo, uuid, titulo);
       if (doc.falta) throw new Error('No se encontró el registro: conéctate y vuelve a abrirlo.');
+      if (doc.detalleIncompleto) throw new Error('Sin conexión no se cargó el detalle: envíalo cuando tengas señal.');
 
       const nombre = this.nombreArchivo(modulo, uuid);
       const encabezado = this._tituloModulo(modulo) + ' · ' + (doc.titulo || uuid);

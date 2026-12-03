@@ -146,9 +146,15 @@ const PERMISOS = {
 
   /**
    * Módulos de trabajo descubiertos en los subconfigs cargados. Es la fuente
-   * única para la configuración de visibilidad y para las tarjetas del panel:
-   * un módulo nuevo aparece solo en cuanto se registra su subconfig.
-   * @returns {{id:string,titulo:string,icono:string,usadoPor:string[]}[]}
+   * única para la configuración de visibilidad, las tarjetas del panel, el
+   * menú lateral y el Resumen de trabajo: un módulo nuevo aparece en todos
+   * ellos en cuanto se registra su subconfig, sin tocar el núcleo.
+   *
+   * Orden: `Config_Modular.Menu.orden` (los que no lo declaran, al final) y
+   * después el id. Es el orden de uso diario: el panel y el menú lateral lo
+   * comparten.
+   * @returns {{id:string,titulo:string,icono:string,usadoPor:string[],
+   *            menu:{grupo,titulo,sub,icono,acento,orden}, busqueda:string, flujo:object|null}[]}
    */
   modulos: function() {
     if (this._cacheModulos) return this._cacheModulos;
@@ -158,10 +164,23 @@ const PERMISOS = {
       const sc = window[k];
       const cm = sc && sc.Config_Modular;
       if (!cm || !cm.NombreInterno || this.esTransversal(cm.NombreInterno)) return;
+      const titulo = cm.Titulo || cm.NombreInterno.replace(/^\d+_/, '').replace(/_/g, ' ');
+      const icono  = cm.Card_Icon || 'widgets';
+      const menu   = (cm.Menu && typeof cm.Menu === 'object') ? cm.Menu : {};
       lista.push({
         id:     cm.NombreInterno,
-        titulo: cm.Titulo || cm.NombreInterno.replace(/^\d+_/, '').replace(/_/g, ' '),
-        icono:  cm.Card_Icon || 'widgets',
+        titulo: titulo,
+        icono:  icono,
+        menu: {
+          grupo:  menu.grupo  || 'otros',
+          titulo: menu.titulo || titulo,
+          sub:    menu.sub    || cm.NombreInterno.replace(/^(\d+)_.*/, 'Módulo $1'),
+          icono:  menu.icono  || icono,
+          acento: menu.acento || 'slate',
+          orden:  (typeof menu.orden === 'number') ? menu.orden : 1000
+        },
+        busqueda: cm.Busqueda || '',
+        flujo:    (cm.Flujo && cm.Flujo.estado && Array.isArray(cm.Flujo.abiertos)) ? cm.Flujo : null,
         _vars:  sc.Variables || {}
       });
     });
@@ -171,7 +190,7 @@ const PERMISOS = {
         o._vars[v] && o._vars[v].relationalDataOrigin === m.id)).map(o => o.titulo);
     });
     lista.forEach(m => { delete m._vars; });
-    lista.sort((a, b) => a.id.localeCompare(b.id));
+    lista.sort((a, b) => (a.menu.orden - b.menu.orden) || a.id.localeCompare(b.id));
     if (lista.length) this._cacheModulos = lista;
     return lista;
   },
@@ -299,12 +318,32 @@ const PERMISOS = {
 
     const dni    = this.dni();
     const nombre = String((typeof AppState !== 'undefined' && AppState.User) ? (AppState.User.Nombre || '') : '');
+    const declarados = this.responsables(modulo);
 
     return filas.filter(f => {
       if (this._coincide(f, this.CAMPOS_PROPIEDAD, dni, nombre)) return true;
+      // Con `Responsables` declarado, la MISMA regla que el servidor
+      // (puedeLeer_ en Code.gs, RLS en Postgres): lo propio o donde figura,
+      // en cualquier alcance que no sea 'todos'. Si el navegador usara otra
+      // lista, ocultaría filas que el servidor sí mandó y el pie diría
+      // "50 de 3 480" mostrando menos.
+      if (declarados) return this._coincide(f, declarados, dni, '');
       if (alcance === 'responsable' && this._coincide(f, this.CAMPOS_RESPONSABLE, dni, nombre)) return true;
       return false;
     });
+  },
+
+  /**
+   * Campos con el DNI de quien también debe ver el registro (afectado,
+   * aprobador, supervisor asignado…), declarados en
+   * `Config_Modular.Responsables`. Es la misma lista que usan los
+   * generadores del backend. null = el módulo no la declara (se usa la
+   * lista genérica CAMPOS_RESPONSABLE).
+   */
+  responsables: function(modulo) {
+    const sc = this._subconfig(modulo);
+    const r = sc && sc.Config_Modular && sc.Config_Modular.Responsables;
+    return Array.isArray(r) ? r : null;
   },
 
   /** Texto que explica al usuario por qué ve menos registros de los que espera */

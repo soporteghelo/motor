@@ -364,13 +364,15 @@ function loadResumen_01_Usuarios() {
       const visibles = (typeof PERMISOS !== 'undefined')
         ? PERMISOS.filtrarDatos('01_Usuarios', filas) : filas;
       window._usrData = visibles;
-      localStorage.setItem('refdata_01_Usuarios', JSON.stringify(visibles));
+      // Copia sin conexión en MOTOR_CACHE (IndexedDB; en localStorage solo un
+      // resumen recortado). Escribir el padrón entero en localStorage llenaba
+      // la cuota y el error rompía el resto de copias del dispositivo.
+      if (typeof MOTOR_CACHE !== 'undefined') MOTOR_CACHE.guardar('01_Usuarios', visibles, true);
       usrRenderTabla(visibles);
-      if (typeof refreshDrawerStats === 'function') setTimeout(refreshDrawerStats, 80);
     })
-    .catch(() => {
+    .catch(async () => {
       let cache = [];
-      try { cache = JSON.parse(localStorage.getItem('refdata_01_Usuarios')) || []; } catch (e) {}
+      try { cache = (typeof MOTOR_CACHE !== 'undefined' ? await MOTOR_CACHE.leer('01_Usuarios') : []) || []; } catch (e) {}
       window._usrData = cache;
       if (cache.length) {
         usrRenderTabla(cache);

@@ -36,8 +36,10 @@
   *  ESQUEMA
   *   El bloque ESQUEMA lo genera `node tools/gen_appscript.js` a partir de los
   *   subconfigs de la app (la misma fuente que usa Supabase). Si agregas un
-  *   módulo o un campo: regenera, vuelve a pegar este archivo y ejecuta
-  *   _CrearProyecto (añade lo que falte; nunca borra columnas ni datos).
+  *   módulo o un campo: regenera, vuelve a pegar este archivo y publica una
+  *   versión nueva. La primera petición con sesión detecta el esquema nuevo
+  *   y crea las pestañas y columnas que falten (migrarSiHaceFalta_); nunca
+  *   borra columnas ni datos. _CrearProyecto hace lo mismo a mano.
   * =========================================================================
   */
 
@@ -453,6 +455,19 @@ const ESQUEMA = {
     return { ok: errores === 0, checks };
   }
 
+  /**
+  * ▶ Recupera las celdas vacías de las pestañas creadas antes de que se
+  * crearan a su medida. Un libro admite 10 M de celdas y las vacías cuentan.
+  * Solo recorta filas y columnas vacías del final; nunca toca datos.
+  * _VerificarProyecto avisa cuando conviene ejecutarla.
+  */
+  function _CompactarHojas() {
+    soloPropietario_();
+    const texto = compactarHojas_(libro_()).join('\n');
+    Logger.log(texto);
+    avisarEnUi_('MOTOR · Hojas compactadas', texto);
+  }
+
 
   // =========================================================================
   //  2. ENRUTADOR
@@ -467,6 +482,7 @@ const ESQUEMA = {
     COUNT_DB:           { fn: (req, s) => accContar_(req, s) },
     AGG_DB:             { fn: (req, s) => accAgregar_(req, s) },
     AGG_BATCH:          { fn: (req, s) => accAgregarLote_(req, s) },
+    AGG_MULTI:          { fn: (req, s) => accAgregarMulti_(req, s) },
     READ_DELTA:         { fn: (req, s) => accDelta_(req, s) },
     READ_CHILDREN:      { fn: (req, s) => accHijos_(req, s) },
     GET_FILES:          { fn: (req, s) => accArchivos_(req, s) },
@@ -501,6 +517,8 @@ const ESQUEMA = {
           cerrarSesion_(req.userToken);
           return { status: 'FORCE_LOGOUT', msg: 'Acceso revocado. Contacta al administrador.' };
         }
+        // Antes del candado de escritura: la migración toma el mismo candado.
+        migrarSiHaceFalta_();
       }
       if (def.escritura) {
         lock = LockService.getScriptLock();
@@ -738,6 +756,33 @@ function accAgregarLote_(req, s) {
     catch (e) { return null; }
   });
   return { status: 'OK', valores: valores, filas: todas.length };
+}
+
+/**
+ * AGG_MULTI - los lotes de VARIOS modulos en una sola peticion.
+ *
+ * Lo usa el Resumen de trabajo del menu lateral, que pregunta pendientes y
+ * vencidos de cada modulo. Pedirlos uno a uno eran tantas ejecuciones de
+ * Apps Script como modulos (20 modulos = 20 ejecuciones simultaneas por cada
+ * apertura del menu), y cada una volvia a abrir el libro y a leer _CONFIG.
+ * Aqui el libro, _CONFIG y la hoja de usuarios se leen una vez.
+ *   req.modulos = { '03_Inspecciones': [{ metrica, campo, cond }, ...], ... }
+ *   respuesta   = { porModulo: { '03_Inspecciones': { status, valores } } }
+ * Un modulo que falle (desconocido, sin permiso) no tumba a los demas.
+ */
+const MAX_MODULOS_MULTI = 25;
+function accAgregarMulti_(req, s) {
+  const pedido = (req.modulos && typeof req.modulos === 'object') ? req.modulos : {};
+  const porModulo = {};
+  Object.keys(pedido).slice(0, MAX_MODULOS_MULTI).forEach(function (id) {
+    try {
+      const r = accAgregarLote_({ moduleName: id, consultas: pedido[id] }, s);
+      porModulo[id] = { status: r.status, valores: r.valores || [] };
+    } catch (e) {
+      porModulo[id] = { status: 'ERROR', msg: (e && e.message) || String(e), valores: [] };
+    }
+  });
+  return { status: 'OK', porModulo: porModulo };
 }
 
 /** Un agregado sobre filas ya leidas. Lo comparten AGG_DB y AGG_BATCH. */
@@ -2112,6 +2157,126 @@ function accGuardarConfig_(req, s) {
     return lista;
   }
 
+  // ── Estructura: pestañas y carpetas que pide el ESQUEMA ────────────────────
+  // Una hoja de cálculo admite 10 000 000 de celdas, y cuentan las vacías: una
+  // pestaña nueva nace con 1000 filas × 26 columnas (26 000 celdas) aunque no
+  // tenga datos. Con ~20 módulos y sus tablas de detalle eso es ~1 M de celdas
+  // vacías. Por eso cada pestaña se crea a su medida y crece de 200 en 200
+  // filas al escribir (asegurarCapacidad_).
+  const CELDAS_MAX_LIBRO = 10000000;
+  const FILAS_INICIALES = 10;
+
+  function recortarHoja_(hoja, nCols) {
+    const maxC = hoja.getMaxColumns(), maxR = hoja.getMaxRows();
+    if (maxC > nCols) hoja.deleteColumns(nCols + 1, maxC - nCols);
+    if (maxR > FILAS_INICIALES) hoja.deleteRows(FILAS_INICIALES + 1, maxR - FILAS_INICIALES);
+  }
+
+  /**
+  * Pestañas con sus encabezados y carpetas DATA/<módulo>. Idempotente: añade
+  * lo que falta y nunca borra columnas ni datos. La usan _CrearProyecto y la
+  * migración automática (migrarSiHaceFalta_).
+  * @returns {string[]} líneas del informe
+  */
+  function asegurarEstructura_(ss, data) {
+    const L = [];
+    const hojaInicial = ss.getSheets()[0];
+    especHojas_().forEach(e => {
+      let hoja = ss.getSheetByName(e.nombre);
+      const nueva = !hoja;
+      if (!hoja) { hoja = ss.insertSheet(e.nombre); recortarHoja_(hoja, e.headers.length); }
+      const existentes = hoja.getLastColumn() ? hoja.getRange(1, 1, 1, hoja.getLastColumn()).getValues()[0].map(h => String(h).trim()) : [];
+      const faltan = e.headers.filter(h => existentes.indexOf(h) === -1);
+      if (faltan.length) {
+        const desde = existentes.filter(Boolean).length ? hoja.getLastColumn() + 1 : 1;
+        const todos = desde === 1 ? e.headers : faltan;
+        asegurarCapacidad_(hoja, 2, desde + todos.length - 1);
+        hoja.getRange(1, desde, 1, todos.length).setValues([todos]);
+      }
+      const nCols = Math.max(hoja.getLastColumn(), e.headers.length);
+      hoja.getRange(1, 1, 1, nCols).setFontWeight('bold').setBackground('#162138').setFontColor('#ffffff');
+      hoja.setFrozenRows(1);
+      // Columnas de datos en texto plano: DNI con ceros, fechas tal cual
+      if (hoja.getMaxRows() > 1) hoja.getRange(2, 1, hoja.getMaxRows() - 1, nCols).setNumberFormat('@');
+      L.push((nueva ? '➕ Pestaña ' : (faltan.length ? '🔧 Pestaña ' : '✔ Pestaña ')) + e.nombre +
+            (faltan.length && !nueva ? ' (+' + faltan.length + ' columnas: ' + faltan.join(', ') + ')' : ''));
+      invalidarTabla_(e.nombre);
+    });
+    // La "Hoja 1" vacía que trae toda Sheet nueva
+    if (hojaInicial && ss.getSheets().length > 1 && especHojas_().every(e => e.nombre !== hojaInicial.getName()) &&
+        hojaInicial.getLastRow() === 0) {
+      ss.deleteSheet(hojaInicial);
+    }
+
+    const modulos = [ESQUEMA.usuarios.id].concat(Object.keys(ESQUEMA.modulos));
+    modulos.forEach(id => subcarpeta_(data, id));
+    L.push('📁 ' + (CONFIG.DATA_FOLDER_NAME || 'DATA') + '/ con ' + modulos.length + ' carpetas de módulo (archivos por fecha: ' +
+          (CONFIG.DATE_FOLDER_PATTERN || 'sin subcarpetas') + ')');
+    return L;
+  }
+
+  /**
+  * Al pegar un Code.gs con un módulo (o un campo) nuevo, ESQUEMA.version
+  * cambia. La primera petición con sesión lo detecta y crea lo que falta:
+  * sin esto, olvidar _CrearProyecto dejaba el módulo nuevo respondiendo
+  * «Falta la pestaña…» en producción. Solo actúa sobre un proyecto ya creado
+  * (con `esquema` en _CONFIG) y nunca rompe la petición: si falla, se registra
+  * y la petición sigue.
+  */
+  function migrarSiHaceFalta_() {
+    const emp = _MEMO.empresa || (_MEMO.empresa = leerConfigEmpresa_());
+    if (!emp || !emp.esquema || String(emp.esquema) === ESQUEMA.version) return;
+    const lock = LockService.getScriptLock();
+    // Si otra petición ya está migrando, esta sigue sin esperar demasiado
+    if (!lock.tryLock(20000)) return;
+    try {
+      invalidarTabla_(HOJA_CONFIG);
+      const actual = leerConfigEmpresa_();
+      if (String(actual.esquema || '') !== ESQUEMA.version) {
+        asegurarEstructura_(libro_(), carpetaData_());
+        escribirConfig_('esquema', ESQUEMA.version);
+        escribirConfig_('version_backend', CONFIG.APP_VERSION);
+        auditar_('sistema', 'MIGRAR_ESQUEMA', '', '', (actual.esquema || '—') + ' → ' + ESQUEMA.version);
+        vaciarAuditoria_(true);
+      }
+    } catch (e) {
+      console.error('Migración de esquema no aplicada: ' + ((e && e.stack) || e));
+    } finally {
+      _MEMO.empresa = null;
+      try { lock.releaseLock(); } catch (e) {}
+    }
+  }
+
+  /** Celdas que ocupa el libro (las vacías también cuentan para el límite). */
+  function celdasDelLibro_(ss) {
+    return ss.getSheets().reduce((n, h) => n + h.getMaxRows() * h.getMaxColumns(), 0);
+  }
+
+  /**
+  * Recorta filas y columnas vacías al final de cada pestaña del proyecto.
+  * Nunca toca una celda con datos: deja las columnas de los encabezados y
+  * 50 filas libres tras la última con datos.
+  */
+  function compactarHojas_(ss) {
+    const L = [];
+    const antes = celdasDelLibro_(ss);
+    especHojas_().forEach(e => {
+      const hoja = ss.getSheetByName(e.nombre);
+      if (!hoja) return;
+      const cols = Math.max(hoja.getLastColumn(), e.headers.length, 1);
+      const filas = Math.max(hoja.getLastRow() + 50, FILAS_INICIALES);
+      const sobranC = hoja.getMaxColumns() - cols, sobranF = hoja.getMaxRows() - filas;
+      if (sobranC > 0) hoja.deleteColumns(cols + 1, sobranC);
+      if (sobranF > 0) hoja.deleteRows(filas + 1, sobranF);
+      if (sobranC > 0 || sobranF > 0) L.push('✂️ ' + e.nombre + ': −' + Math.max(sobranF, 0) + ' filas, −' + Math.max(sobranC, 0) + ' columnas');
+      invalidarTabla_(e.nombre);
+    });
+    const despues = celdasDelLibro_(ss);
+    L.push('', 'Celdas del libro: ' + antes.toLocaleString('es-PE') + ' → ' + despues.toLocaleString('es-PE') +
+           ' de ' + CELDAS_MAX_LIBRO.toLocaleString('es-PE'));
+    return L;
+  }
+
   function crearProyecto_() {
     const L = [];
     const props = PropertiesService.getScriptProperties();
@@ -2153,41 +2318,10 @@ function accGuardarConfig_(req, s) {
     }
     try { ss.setSpreadsheetTimeZone(CONFIG.TIMEZONE); } catch (e) {}
 
-    // 3. Pestañas y encabezados
-    const hojaInicial = ss.getSheets()[0];
-    especHojas_().forEach(e => {
-      let hoja = ss.getSheetByName(e.nombre);
-      const nueva = !hoja;
-      if (!hoja) hoja = ss.insertSheet(e.nombre);
-      const existentes = hoja.getLastColumn() ? hoja.getRange(1, 1, 1, hoja.getLastColumn()).getValues()[0].map(h => String(h).trim()) : [];
-      const faltan = e.headers.filter(h => existentes.indexOf(h) === -1);
-      if (faltan.length) {
-        const desde = existentes.filter(Boolean).length ? hoja.getLastColumn() + 1 : 1;
-        const todos = desde === 1 ? e.headers : faltan;
-        asegurarCapacidad_(hoja, 2, desde + todos.length - 1);
-        hoja.getRange(1, desde, 1, todos.length).setValues([todos]);
-      }
-      const nCols = Math.max(hoja.getLastColumn(), e.headers.length);
-      hoja.getRange(1, 1, 1, nCols).setFontWeight('bold').setBackground('#162138').setFontColor('#ffffff');
-      hoja.setFrozenRows(1);
-      // Columnas de datos en texto plano: DNI con ceros, fechas tal cual
-      if (hoja.getMaxRows() > 1) hoja.getRange(2, 1, hoja.getMaxRows() - 1, nCols).setNumberFormat('@');
-      L.push((nueva ? '➕ Pestaña ' : (faltan.length ? '🔧 Pestaña ' : '✔ Pestaña ')) + e.nombre +
-            (faltan.length && !nueva ? ' (+' + faltan.length + ' columnas: ' + faltan.join(', ') + ')' : ''));
-    });
-    // La "Hoja 1" vacía que trae toda Sheet nueva
-    if (hojaInicial && ss.getSheets().length > 1 && especHojas_().every(e => e.nombre !== hojaInicial.getName()) &&
-        hojaInicial.getLastRow() === 0) {
-      ss.deleteSheet(hojaInicial);
-    }
-
-    // 4. Carpetas DATA/<módulo>
+    // 3-4. Pestañas, encabezados y carpetas DATA/<módulo>
     const data = subcarpeta_(raiz, CONFIG.DATA_FOLDER_NAME || 'DATA');
     props.setProperty('MOTOR_DATA_FOLDER_ID', data.getId());
-    const modulos = [ESQUEMA.usuarios.id].concat(Object.keys(ESQUEMA.modulos));
-    modulos.forEach(id => subcarpeta_(data, id));
-    L.push('📁 ' + (CONFIG.DATA_FOLDER_NAME || 'DATA') + '/ con ' + modulos.length + ' carpetas de módulo (archivos por fecha: ' +
-          (CONFIG.DATE_FOLDER_PATTERN || 'sin subcarpetas') + ')');
+    asegurarEstructura_(ss, data).forEach(l => L.push(l));
 
     // 5. Configuración base
     invalidarTabla_(HOJA_CONFIG);
@@ -2266,6 +2400,13 @@ function accGuardarConfig_(req, s) {
       });
       if (!faltanHojas && !faltanCols) add('sheet', 'Pestañas y encabezados', 'ok', especHojas_().length + ' pestañas completas');
       else add('sheet', 'Reparación', 'warn', 'ejecuta _CrearProyecto: añade lo que falta sin borrar datos');
+
+      // Las celdas vacías cuentan para el límite del libro
+      const celdas = celdasDelLibro_(ss);
+      const pct = Math.round(celdas / CELDAS_MAX_LIBRO * 100);
+      add('sheet', 'Celdas del libro', pct >= 60 ? 'warn' : 'ok',
+          celdas.toLocaleString('es-PE') + ' de ' + CELDAS_MAX_LIBRO.toLocaleString('es-PE') + ' (' + pct + ' %)' +
+          (pct >= 60 ? ' — ejecuta _CompactarHojas para recuperar las vacías' : ''));
     }
 
     // Carpetas

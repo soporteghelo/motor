@@ -35,6 +35,8 @@ var SUBCONFIG_01_USUARIOS = {
     CHILD_TABLE: "", 
     RELATIONAL_KEY: "DNI",
     Relational_Fields: [],    // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
+    Busqueda: "Buscar por nombre, DNI...",
+
     // PERMISOS.matriz() le concede todo por jerarquía.
     // alcance: todos | responsable | propios  →  qué registros ve el rol
     AdminRole:       { canCreate: true , canRead: true , canUpdate: true , canDelete: true , alcance: "todos" },

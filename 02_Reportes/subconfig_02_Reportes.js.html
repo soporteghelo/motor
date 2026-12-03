@@ -52,6 +52,16 @@ var SUBCONFIG_02_REPORTES = {
     Relational_Fields: [
       { name: "Observacion", label: "Nota de Detalle", type: "text", colSpan: "md:col-span-12" }
     ],
+    // Panel, menú lateral y Resumen de trabajo leen esto (PERMISOS.modulos()).
+    // Menu: grupo (campo | riesgos | gestion | otros), orden de uso diario,
+    //   subtítulo y acento de la tarjeta. Flujo: qué estados siguen abiertos y
+    //   qué fecha marca el plazo (pendientes y vencidos del menú lateral).
+    // Responsables: campos con el DNI de quien también ve el registro; los usa
+    //   el servidor (Code.gs, RLS) y el navegador, así que es la misma regla.
+    Menu: { grupo: "gestion", titulo: "Reportes", sub: "Análisis e indicadores", icono: "insert_chart", acento: "indigo", orden: 90 },
+    Busqueda: "Buscar reportes...",
+    Responsables: [],
+
     // Matriz de permisos por rol. El SuperAdmin (proveedor) no figura:
     // PERMISOS.matriz() le concede todo por jerarquía.
     // alcance: todos | responsable | propios  →  qué registros ve el rol

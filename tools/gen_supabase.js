@@ -30,7 +30,7 @@
 const fs   = require('fs');
 const path = require('path');
 // Parser de subconfigs compartido con tools/gen_appscript.js
-const { snake, CAMPOS_RESP, ROLES, leerSubconfigs: leerTodos } = require('./subconfigs');
+const { snake, ROLES, responsablesSql, leerSubconfigs: leerTodos } = require('./subconfigs');
 
 /** Tipo SQL a partir del tipo MOTOR y el nombre del campo */
 function tipoSql(campo, tipo) {
@@ -52,8 +52,7 @@ function tipoSql(campo, tipo) {
  * @param {string} p  prefijo de columnas ('' o 'p.' en subconsultas)
  */
 function condPermiso(m, accion, p) {
-  const cols = m.campos.map(c => snake(c.nombre));
-  const resp = CAMPOS_RESP.filter(c => cols.indexOf(c) !== -1);
+  const resp = responsablesSql(m);
   const partes = ROLES.filter(r => m.roles[r][accion]).map(r => {
     const a = m.roles[r].alcance;
     if (a === 'todos') return `auth_rol() = '${r}'`;
@@ -296,8 +295,7 @@ create policy plantillas_mod on plantillas for all using (
   L.push('');
 
   mods.forEach(m => {
-    const cols = m.campos.map(c => snake(c.nombre));
-    const resp = CAMPOS_RESP.filter(c => cols.indexOf(c) !== -1);
+    const resp = responsablesSql(m);
     // Lectura según la matriz (canRead + alcance), igual que Code.gs y que
     // PERMISOS en el navegador. Antes la política ignoraba canRead (un rol
     // con canRead:false seguía leyendo lo suyo) y trataba 'todos' como
