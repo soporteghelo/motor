@@ -76,6 +76,23 @@
                 ¿La olvidaste? Escribe a soporte
              </button>
           </div>
+
+          <!-- Versión de la app: solo en el perfil propio. Sirve para que el
+               trabajador (o soporte, por teléfono) sepa si ya tiene la última
+               actualización por aire. -->
+          <div id="usr-det-version" class="bg-white rounded-2xl border border-outline-variant p-4 sm:p-6 shadow-sm" style="display:none;">
+             <h3 class="text-xs font-black text-on-surface uppercase mb-1.5 flex items-center gap-2">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">update</span>
+                Versión de la app
+             </h3>
+             <p id="usr-det-version-v" class="text-sm font-bold text-on-surface break-all">—</p>
+             <p id="usr-det-version-estado" class="text-[12px] text-on-surface-variant leading-snug mt-1" aria-live="polite"></p>
+             <button type="button" id="usr-det-version-btn" onclick="buscarActualizacionApp(this)"
+                class="w-full h-10 mt-3 rounded-xl border border-outline-variant text-[11px] font-black text-on-surface hover:bg-surface-container transition-colors flex items-center justify-center gap-1.5">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">sync</span>
+                Buscar actualización
+             </button>
+          </div>
        </div>
 
        <!-- Información Detallada -->
@@ -134,6 +151,50 @@
  * secuestrar una cuenta— y al terminar cierra la sesión: los tokens viejos
  * ya no valen y la persona debe comprobar que recuerda su clave nueva.
  */
+/**
+ * Tarjeta «Versión de la app» del perfil propio.
+ * En la app instalada muestra la versión en uso y permite buscar la última
+ * (MOTOR_OTA.buscar). En el navegador no hay OTA: la app se actualiza sola
+ * al recargar, así que solo se muestra la versión.
+ */
+function pintarVersionApp(mensaje) {
+  const v = document.getElementById('usr-det-version-v');
+  const est = document.getElementById('usr-det-version-estado');
+  const btn = document.getElementById('usr-det-version-btn');
+  if (!v || !est || !btn) return;
+  const ota = window.MOTOR_OTA;
+  const instalada = !!(ota && ota.activo());
+  btn.style.display = instalada ? '' : 'none';
+  (ota ? ota.version() : Promise.resolve('')).then(function (ver) {
+    v.textContent = ver || (typeof AppState !== 'undefined' ? 'v' + AppState.VERSION : '—');
+    if (mensaje) { est.textContent = mensaje; return; }
+    const e = ota ? ota.estado() : {};
+    if (!instalada) est.textContent = 'En el navegador la app se actualiza sola al recargar la página.';
+    else if (e.disponible) est.textContent = 'La versión ' + e.disponible + ' ya está descargada: cierra y vuelve a abrir la app para aplicarla.';
+    else if (e.ultimaRevision) est.textContent = e.motivo || '';
+    else est.textContent = 'Pulsa «Buscar actualización» para comprobar si es la última.';
+  });
+}
+
+function buscarActualizacionApp(btn) {
+  if (!window.MOTOR_OTA || !btn || btn.disabled) return;
+  const icono = btn.querySelector('.material-symbols-outlined');
+  btn.disabled = true;
+  btn.setAttribute('aria-busy', 'true');
+  if (icono) icono.classList.add('animate-spin');
+  document.getElementById('usr-det-version-estado').textContent = 'Buscando…';
+  MOTOR_OTA.buscar().then(function () {
+    const e = MOTOR_OTA.estado();
+    pintarVersionApp(e.disponible
+      ? 'La versión ' + e.disponible + ' ya está descargada: cierra y vuelve a abrir la app para aplicarla.'
+      : (e.motivo || ''));
+  }).finally(function () {
+    btn.disabled = false;
+    btn.removeAttribute('aria-busy');
+    if (icono) icono.classList.remove('animate-spin');
+  });
+}
+
 function abrirCambioMiPassword() {
   const prev = document.getElementById('mi-pass-modal');
   if (prev) prev.remove();
@@ -300,6 +361,13 @@ async function loadDetail_01_Usuarios(dni) {
       const esPropio = typeof AppState !== 'undefined' && AppState.User &&
                        String(AppState.User.DNI) === String(user.DNI);
       bloqueSeguridad.style.display = esPropio ? '' : 'none';
+    }
+    const bloqueVersion = document.getElementById('usr-det-version');
+    if (bloqueVersion) {
+      const esPropioV = typeof AppState !== 'undefined' && AppState.User &&
+                        String(AppState.User.DNI) === String(user.DNI);
+      bloqueVersion.style.display = esPropioV ? '' : 'none';
+      if (esPropioV) pintarVersionApp();
     }
 
     document.getElementById('usr-det-name').innerText = user.Nombre_Completo || '--';

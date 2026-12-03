@@ -183,6 +183,21 @@ window.MOTOR_OTA = (function () {
   return {
     estado: function () { return JSON.parse(JSON.stringify(estado)); },
     buscar: function () { return buscar(true); },
+    /**
+     * Versión que está corriendo ahora (la del bundle OTA, o la del APK si
+     * aún no recibió ninguno). En el navegador, la del build. La usa la
+     * tarjeta «Versión de la app» del perfil.
+     */
+    version: function () {
+      if (!estado.activo) return Promise.resolve(env.OTA_VERSION || '');
+      return API.current()
+        .then(function (actual) {
+          estado.versionActual = versionEnUso(actual && actual.bundle);
+          estado.versionNativa = (actual && actual.native) || '';
+          return estado.versionActual;
+        })
+        .catch(function () { return estado.versionActual || env.OTA_VERSION || ''; });
+    },
     activo: function () { return estado.activo; }
   };
 })();
